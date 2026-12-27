@@ -10,6 +10,8 @@ export interface SparklinePoint {
   bingClicks: number;
   gscImpressions: number;
   bingImpressions: number;
+  gscPending: boolean;
+  bingPending: boolean;
 }
 
 export interface SourceSummary {
@@ -53,6 +55,10 @@ export interface OverviewResponse {
     endDate: string;
     prevStartDate: string;
     prevEndDate: string;
+  };
+  freshness: {
+    gscLatestDate: string | null;
+    bingLatestDate: string | null;
   };
   portfolio: {
     clicks: number;
@@ -106,7 +112,12 @@ function emptyBucket(): AggBucket {
   return { clicks: 0, impressions: 0, weightedPosSum: 0, weightedPosDenom: 0 };
 }
 
-function addToBucket(bucket: AggBucket, clicks: number, impressions: number, position: number | null): void {
+function addToBucket(
+  bucket: AggBucket,
+  clicks: number,
+  impressions: number,
+  position: number | null
+): void {
   bucket.clicks += clicks;
   bucket.impressions += impressions;
   if (position !== null && Number.isFinite(position) && position > 0) {
@@ -135,6 +146,16 @@ function pctDelta(current: number, previous: number): number | null {
   return Number((((current - previous) / previous) * 100).toFixed(1));
 }
 
+function maxIsoDate(dates: Array<string | null | undefined>): string | null {
+  let max: string | null = null;
+  for (const d of dates) {
+    if (d && (!max || d > max)) {
+      max = d;
+    }
+  }
+  return max;
+}
+
 export async function buildPortfolioOverview(
   db: D1Database,
   days: number,
@@ -153,31 +174,56 @@ export async function buildPortfolioOverview(
   const activeProjects = projectsRes.results;
   const hasDemoData = activeProjects.some((p) => p.is_demo === 1);
 
-  const latestRow =
-    source === "all"
-      ? await db
-          .prepare(
-            `SELECT MAX(m.date) AS max_date
-             FROM daily_metrics m
-             INNER JOIN projects p ON p.id = m.project_id
-             WHERE p.is_active = 1`
-          )
-          .first<{ max_date: string | null }>()
-      : await db
-          .prepare(
-            `SELECT MAX(m.date) AS max_date
-             FROM daily_metrics m
-             INNER JOIN projects p ON p.id = m.project_id
-             WHERE p.is_active = 1 AND m.source = ?`
-          )
-          .bind(source)
-          .first<{ max_date: string | null }>();
+  const latestBySourceRes = await db
+    .prepare(
+      `SELECT m.source, MAX(m.date) AS max_date
+       FROM daily_metrics m
+       INNER JOIN projects p ON p.id = m.project_id
+       WHERE p.is_active = 1
+       GROUP BY m.source`
+    )
+    .all<{ source: "gsc" | "bing"; max_date: string | null }>();
 
-  const endDate = latestRow?.max_date ?? addDaysUTC(formatDateUTC(new Date()), -2);
+  let gscLatestDate: string | null = null;
+  let bingLatestDate: string | null = null;
+  for (const r of latestBySourceRes.results) {
+    if (r.source === "gsc") gscLatestDate = r.max_date;
+    if (r.source === "bing") bingLatestDate = r.max_date;
+  }
+
+  const todayUtc = formatDateUTC(new Date());
+  const yesterdayUtc = addDaysUTC(todayUtc, -1);
+
+  const relevantLatest =
+    source === "gsc"
+      ? gscLatestDate
+      : source === "bing"
+        ? bingLatestDate
+        : maxIsoDate([gscLatestDate, bingLatestDate]);
+
+  // For real data, extend the chart window at least through yesterday so reporting lags
+  // from GSC or Bing are explicitly visible as pending instead of silently hidden.
+  const endDate = hasDemoData
+    ? (relevantLatest ?? addDaysUTC(todayUtc, -2))
+    : (maxIsoDate([relevantLatest, yesterdayUtc]) ?? yesterdayUtc);
+
   const startDate = addDaysUTC(endDate, -(safeDays - 1));
   const prevEndDate = addDaysUTC(startDate, -1);
   const prevStartDate = addDaysUTC(prevEndDate, -(safeDays - 1));
 
+  // Per-source KPI windows anchored to each source's latest available date so period-over-period
+  // deltas compare equal numbers of reported days (avoiding fake negative drops on lagging days).
+  const gscEnd = gscLatestDate ?? endDate;
+  const gscStart = addDaysUTC(gscEnd, -(safeDays - 1));
+  const gscPrevEnd = addDaysUTC(gscStart, -1);
+  const gscPrevStart = addDaysUTC(gscPrevEnd, -(safeDays - 1));
+
+  const bingEnd = bingLatestDate ?? endDate;
+  const bingStart = addDaysUTC(bingEnd, -(safeDays - 1));
+  const bingPrevEnd = addDaysUTC(bingStart, -1);
+  const bingPrevStart = addDaysUTC(bingPrevEnd, -(safeDays - 1));
+
+  const queryMinDate = [prevStartDate, gscPrevStart, bingPrevStart].sort()[0];
   const dates = enumerateDatesUTC(startDate, endDate);
 
   const metricsRes = await db
@@ -187,10 +233,9 @@ export async function buildPortfolioOverview(
        INNER JOIN projects p ON p.id = m.project_id
        WHERE p.is_active = 1 AND m.date >= ? AND m.date <= ?`
     )
-    .bind(prevStartDate, endDate)
+    .bind(queryMinDate, endDate)
     .all<MetricRow>();
 
-  // Per-project accumulators
   const curSelected = new Map<string, AggBucket>();
   const prevSelected = new Map<string, AggBucket>();
   const curGsc = new Map<string, AggBucket>();
@@ -204,6 +249,9 @@ export async function buildPortfolioOverview(
   let portfolioGscImpressions = 0;
   let portfolioBingImpressions = 0;
 
+  const isGscPending = (date: string) => gscLatestDate === null || date > gscLatestDate;
+  const isBingPending = (date: string) => bingLatestDate === null || date > bingLatestDate;
+
   const portfolioDailyMap = new Map<string, SparklinePoint>();
   for (const d of dates) {
     portfolioDailyMap.set(d, {
@@ -214,6 +262,8 @@ export async function buildPortfolioOverview(
       bingClicks: 0,
       gscImpressions: 0,
       bingImpressions: 0,
+      gscPending: isGscPending(d),
+      bingPending: isBingPending(d),
     });
   }
 
@@ -232,29 +282,18 @@ export async function buildPortfolioOverview(
         bingClicks: 0,
         gscImpressions: 0,
         bingImpressions: 0,
+        gscPending: isGscPending(d),
+        bingPending: isBingPending(d),
       });
     }
     projectDaily.set(p.id, map);
   }
 
   for (const row of metricsRes.results) {
-    const isCurrent = row.date >= startDate && row.date <= endDate;
-    const isPrev = row.date >= prevStartDate && row.date <= prevEndDate;
     const matchesSource = source === "all" || row.source === source;
 
-    if (isCurrent) {
-      if (row.source === "gsc") {
-        const b = curGsc.get(row.project_id);
-        if (b) addToBucket(b, row.clicks, row.impressions, row.position);
-        portfolioGscClicks += row.clicks;
-        portfolioGscImpressions += row.impressions;
-      } else {
-        const b = curBing.get(row.project_id);
-        if (b) addToBucket(b, row.clicks, row.impressions, row.position);
-        portfolioBingClicks += row.clicks;
-        portfolioBingImpressions += row.impressions;
-      }
-
+    // 1. Daily chart series (strictly within the shared chart window [startDate, endDate])
+    if (row.date >= startDate && row.date <= endDate) {
       const pDay = projectDaily.get(row.project_id)?.get(row.date);
       const gDay = portfolioDailyMap.get(row.date);
       if (pDay) {
@@ -283,13 +322,36 @@ export async function buildPortfolioOverview(
           gDay.impressions += row.impressions;
         }
       }
+    }
+
+    // 2. Fair per-source KPI & delta aggregation (full N available days vs previous N days)
+    const srcStart = row.source === "gsc" ? gscStart : bingStart;
+    const srcEnd = row.source === "gsc" ? gscEnd : bingEnd;
+    const srcPrevStart = row.source === "gsc" ? gscPrevStart : bingPrevStart;
+    const srcPrevEnd = row.source === "gsc" ? gscPrevEnd : bingPrevEnd;
+
+    const isSrcCurrent = row.date >= srcStart && row.date <= srcEnd;
+    const isSrcPrev = row.date >= srcPrevStart && row.date <= srcPrevEnd;
+
+    if (isSrcCurrent) {
+      if (row.source === "gsc") {
+        const b = curGsc.get(row.project_id);
+        if (b) addToBucket(b, row.clicks, row.impressions, row.position);
+        portfolioGscClicks += row.clicks;
+        portfolioGscImpressions += row.impressions;
+      } else {
+        const b = curBing.get(row.project_id);
+        if (b) addToBucket(b, row.clicks, row.impressions, row.position);
+        portfolioBingClicks += row.clicks;
+        portfolioBingImpressions += row.impressions;
+      }
 
       if (matchesSource) {
         const curB = curSelected.get(row.project_id);
         if (curB) addToBucket(curB, row.clicks, row.impressions, row.position);
         addToBucket(portfolioCur, row.clicks, row.impressions, row.position);
       }
-    } else if (isPrev && matchesSource) {
+    } else if (isSrcPrev && matchesSource) {
       const prevB = prevSelected.get(row.project_id);
       if (prevB) addToBucket(prevB, row.clicks, row.impressions, row.position);
       addToBucket(portfolioPrev, row.clicks, row.impressions, row.position);
@@ -326,22 +388,10 @@ export async function buildPortfolioOverview(
           ? Number((cur.position - prev.position).toFixed(2))
           : null,
       breakdown: { gsc, bing },
-      sparkline: dates.map(
-        (d) =>
-          dailyMap?.get(d) ?? {
-            date: d,
-            clicks: 0,
-            impressions: 0,
-            gscClicks: 0,
-            bingClicks: 0,
-            gscImpressions: 0,
-            bingImpressions: 0,
-          }
-      ),
+      sparkline: dates.map((d) => dailyMap?.get(d)!),
     };
   });
 
-  // Default order: highest clicks first
   projects.sort((a, b) => b.clicks - a.clicks);
 
   const pCur = finalizeBucket(portfolioCur);
@@ -355,6 +405,10 @@ export async function buildPortfolioOverview(
       endDate,
       prevStartDate,
       prevEndDate,
+    },
+    freshness: {
+      gscLatestDate,
+      bingLatestDate,
     },
     portfolio: {
       clicks: pCur.clicks,

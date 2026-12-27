@@ -8,6 +8,8 @@ export interface SparklinePoint {
   bingClicks: number;
   gscImpressions: number;
   bingImpressions: number;
+  gscPending?: boolean;
+  bingPending?: boolean;
 }
 
 export interface SourceSummary {
@@ -51,6 +53,10 @@ export interface OverviewResponse {
     endDate: string;
     prevStartDate: string;
     prevEndDate: string;
+  };
+  freshness?: {
+    gscLatestDate: string | null;
+    bingLatestDate: string | null;
   };
   portfolio: {
     clicks: number;

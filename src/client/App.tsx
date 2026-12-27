@@ -716,9 +716,37 @@ export function App() {
                         </span>
                       )}
                     </div>
-                    <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
-                      Showing daily {chartMetric}
-                    </span>
+                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400 dark:text-zinc-500">
+                      {overview?.freshness &&
+                        (overview.freshness.gscLatestDate || overview.freshness.bingLatestDate) && (
+                          <span className="tabular-nums">
+                            Latest data:
+                            {overview.freshness.gscLatestDate &&
+                              ` GSC ${formatDateShort(overview.freshness.gscLatestDate)}`}
+                            {overview.freshness.gscLatestDate &&
+                              overview.freshness.bingLatestDate &&
+                              " ·"}
+                            {overview.freshness.bingLatestDate &&
+                              ` Bing ${formatDateShort(overview.freshness.bingLatestDate)}`}
+                          </span>
+                        )}
+                      {portfolio.dailySeries.some(
+                        (pt) =>
+                          ((source === "all" || source === "gsc") && pt.gscPending) ||
+                          ((source === "all" || source === "bing") && pt.bingPending)
+                      ) && (
+                        <span className="inline-flex items-center gap-1.5">
+                          <span
+                            className="h-2.5 w-3.5 rounded-[2px] border border-zinc-300 dark:border-zinc-700"
+                            style={{
+                              backgroundImage:
+                                "repeating-linear-gradient(45deg, transparent, transparent 2px, rgba(161,161,170,0.45) 2px, rgba(161,161,170,0.45) 3px)",
+                            }}
+                          />
+                          Pending
+                        </span>
+                      )}
+                    </div>
                   </div>
 
                   <PortfolioChart

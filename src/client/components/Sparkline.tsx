@@ -23,14 +23,24 @@ export function Sparkline({ data, trend = "neutral", height = 38 }: SparklinePro
     );
   }
 
-  const values = data.map((d) => d.clicks);
+  // Stop solid line at the last day where at least one source has reported data
+  let lastReportedIdx = -1;
+  for (let i = 0; i < data.length; i += 1) {
+    const pt = data[i];
+    if (!pt.gscPending || !pt.bingPending) {
+      lastReportedIdx = i;
+    }
+  }
+
+  const reportedSlice = lastReportedIdx >= 0 ? data.slice(0, lastReportedIdx + 1) : [];
+  const values = reportedSlice.map((d) => d.clicks);
   const maxVal = Math.max(...values, 1);
   const minVal = Math.min(...values, 0);
   const range = Math.max(maxVal - minVal, 1);
 
-  const coords = values.map((v, idx) => {
-    const x = (idx / (values.length - 1)) * width;
-    const y = padY + (height - padY * 2) * (1 - (v - minVal) / range);
+  const coords = reportedSlice.map((pt, idx) => {
+    const x = (idx / (data.length - 1)) * width;
+    const y = padY + (height - padY * 2) * (1 - (pt.clicks - minVal) / range);
     return { x, y };
   });
 
@@ -38,7 +48,11 @@ export function Sparkline({ data, trend = "neutral", height = 38 }: SparklinePro
     .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
     .join(" ");
 
-  const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
+  const lastCoord = coords[coords.length - 1];
+  const areaPath =
+    coords.length > 1
+      ? `${linePath} L ${lastCoord.x.toFixed(1)} ${height} L ${coords[0].x.toFixed(1)} ${height} Z`
+      : "";
 
   const strokeColor =
     trend === "up" ? "#059669" : trend === "down" ? "#e11d48" : "#2563eb";
@@ -57,16 +71,31 @@ export function Sparkline({ data, trend = "neutral", height = 38 }: SparklinePro
             <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
           </linearGradient>
         </defs>
-        <path d={areaPath} fill={`url(#${gradientId})`} />
-        <path
-          d={linePath}
-          fill="none"
-          stroke={strokeColor}
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-          vectorEffect="non-scaling-stroke"
-        />
+        {areaPath && <path d={areaPath} fill={`url(#${gradientId})`} />}
+        {linePath && (
+          <path
+            d={linePath}
+            fill="none"
+            stroke={strokeColor}
+            strokeWidth="1.6"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
+        {lastCoord && lastReportedIdx < data.length - 1 && (
+          <line
+            x1={lastCoord.x}
+            y1={lastCoord.y}
+            x2={width}
+            y2={lastCoord.y}
+            stroke={strokeColor}
+            strokeOpacity="0.4"
+            strokeWidth="1.4"
+            strokeDasharray="3 3"
+            vectorEffect="non-scaling-stroke"
+          />
+        )}
       </svg>
     </div>
   );
