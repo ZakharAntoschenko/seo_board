@@ -14,6 +14,7 @@ import {
   clearGoogleTokens,
   deleteSetting,
   getGoogleTokens,
+  parseAllowedEmails,
   resolveBingApiKey,
   resolveGoogleClientConfig,
   saveGoogleTokens,
@@ -25,6 +26,7 @@ import { syncAllSources } from "./lib/sync";
 
 const SESSION_COOKIE = "seoboard_session";
 const OAUTH_STATE_COOKIE = "seoboard_oauth_state";
+const SESSION_TTL_SECONDS = 14 * 24 * 60 * 60;
 
 function readOptionalSecret(env: Env, key: keyof RuntimeSecrets): string | undefined {
   const value = Reflect.get(env, key);
@@ -35,6 +37,7 @@ function getSecrets(env: Env): RuntimeSecrets {
   return {
     APP_SECRET: readOptionalSecret(env, "APP_SECRET"),
     DASHBOARD_PASSWORD: readOptionalSecret(env, "DASHBOARD_PASSWORD"),
+    ALLOWED_EMAILS: readOptionalSecret(env, "ALLOWED_EMAILS"),
     GOOGLE_CLIENT_ID: readOptionalSecret(env, "GOOGLE_CLIENT_ID"),
     GOOGLE_CLIENT_SECRET: readOptionalSecret(env, "GOOGLE_CLIENT_SECRET"),
     BING_API_KEY: readOptionalSecret(env, "BING_API_KEY"),
@@ -49,39 +52,119 @@ function isSecureRequest(url: string): boolean {
   return new URL(url).protocol === "https:";
 }
 
+async function evaluateSession(
+  cookieVal: string | undefined,
+  secrets: RuntimeSecrets
+): Promise<{
+  authRequired: boolean;
+  googleSsoEnabled: boolean;
+  passwordRequired: boolean;
+  authenticated: boolean;
+  userEmail: string | null;
+}> {
+  const allowedEmails = parseAllowedEmails(secrets.ALLOWED_EMAILS);
+  const googleSsoEnabled = allowedEmails.length > 0;
+  const passwordRequired = Boolean(secrets.DASHBOARD_PASSWORD);
+  const authRequired = googleSsoEnabled || passwordRequired;
+
+  if (!authRequired) {
+    return {
+      authRequired: false,
+      googleSsoEnabled: false,
+      passwordRequired: false,
+      authenticated: true,
+      userEmail: null,
+    };
+  }
+
+  if (!cookieVal) {
+    return {
+      authRequired,
+      googleSsoEnabled,
+      passwordRequired,
+      authenticated: false,
+      userEmail: null,
+    };
+  }
+
+  const verified = await verifySessionToken(cookieVal, sessionSigningKey(secrets));
+  if (!verified.valid) {
+    return {
+      authRequired,
+      googleSsoEnabled,
+      passwordRequired,
+      authenticated: false,
+      userEmail: null,
+    };
+  }
+
+  if (verified.kind === "google") {
+    const allowed =
+      googleSsoEnabled && verified.email !== null && allowedEmails.includes(verified.email);
+    return {
+      authRequired,
+      googleSsoEnabled,
+      passwordRequired,
+      authenticated: allowed,
+      userEmail: allowed ? verified.email : null,
+    };
+  }
+
+  if (verified.kind === "password") {
+    return {
+      authRequired,
+      googleSsoEnabled,
+      passwordRequired,
+      authenticated: passwordRequired,
+      userEmail: null,
+    };
+  }
+
+  return {
+    authRequired,
+    googleSsoEnabled,
+    passwordRequired,
+    authenticated: false,
+    userEmail: null,
+  };
+}
+
 const app = new Hono<{ Bindings: Env }>();
 
-// Auth status & password login (only enforced when DASHBOARD_PASSWORD secret is configured)
+// Auth status & login (enforced when ALLOWED_EMAILS and/or DASHBOARD_PASSWORD is configured)
 app.get("/api/auth/status", async (c) => {
   const secrets = getSecrets(c.env);
-  if (!secrets.DASHBOARD_PASSWORD) {
-    return c.json({ passwordRequired: false, authenticated: true });
-  }
   const cookieVal = getCookie(c, SESSION_COOKIE);
-  const authenticated = cookieVal
-    ? await verifySessionToken(cookieVal, sessionSigningKey(secrets))
-    : false;
-  return c.json({ passwordRequired: true, authenticated });
+  const [session, googleClient] = await Promise.all([
+    evaluateSession(cookieVal, secrets),
+    resolveGoogleClientConfig(c.env.DB, secrets),
+  ]);
+
+  return c.json({
+    ...session,
+    googleClientConfigured: Boolean(googleClient.clientId && googleClient.clientSecret),
+    redirectUri: `${new URL(c.req.url).origin}/auth/google/callback`,
+  });
 });
 
 app.post("/api/auth/login", async (c) => {
   const secrets = getSecrets(c.env);
   if (!secrets.DASHBOARD_PASSWORD) {
-    return c.json({ ok: true });
+    return c.json({ error: "Password login is not enabled" }, 400);
   }
   const body = await c.req.json<{ password?: string }>().catch(() => ({ password: "" }));
   const ok = await timingSafeEqualStrings(body.password ?? "", secrets.DASHBOARD_PASSWORD);
   if (!ok) {
     return c.json({ error: "Invalid password" }, 401);
   }
-  const expiresAt = Date.now() + 14 * 24 * 60 * 60 * 1000;
+  const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
   const token = await signSessionToken(expiresAt, sessionSigningKey(secrets));
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: "Lax",
     secure: isSecureRequest(c.req.url),
     path: "/",
-    maxAge: 14 * 24 * 60 * 60,
+    maxAge: SESSION_TTL_SECONDS,
   });
   return c.json({ ok: true });
 });
@@ -91,20 +174,14 @@ app.post("/api/auth/logout", (c) => {
   return c.json({ ok: true });
 });
 
-// Protect all other /api/* and /auth/google/start routes when DASHBOARD_PASSWORD is set
+// Protect all other /api/* routes when authentication is enabled
 app.use("/api/*", async (c, next) => {
   if (c.req.path.startsWith("/api/auth/")) {
     return next();
   }
   const secrets = getSecrets(c.env);
-  if (!secrets.DASHBOARD_PASSWORD) {
-    return next();
-  }
-  const cookieVal = getCookie(c, SESSION_COOKIE);
-  const valid = cookieVal
-    ? await verifySessionToken(cookieVal, sessionSigningKey(secrets))
-    : false;
-  if (!valid) {
+  const session = await evaluateSession(getCookie(c, SESSION_COOKIE), secrets);
+  if (!session.authenticated) {
     return c.json({ error: "Authentication required" }, 401);
   }
   return next();
@@ -141,6 +218,7 @@ app.get("/api/settings", async (c) => {
   return c.json({
     redirectUri: `${origin}/auth/google/callback`,
     passwordProtected: Boolean(secrets.DASHBOARD_PASSWORD),
+    ssoProtected: parseAllowedEmails(secrets.ALLOWED_EMAILS).length > 0,
     google: {
       clientConfigured: Boolean(googleClient.clientId && googleClient.clientSecret),
       clientSource: googleClient.source,
@@ -210,25 +288,21 @@ app.delete("/api/settings/bing", async (c) => {
   return c.json({ ok: true });
 });
 
-// Google OAuth Start
-app.get("/auth/google/start", async (c) => {
+// Google SSO Login Start (public when ALLOWED_EMAILS is configured)
+app.get("/auth/login/google", async (c) => {
   const secrets = getSecrets(c.env);
-  if (secrets.DASHBOARD_PASSWORD) {
-    const cookieVal = getCookie(c, SESSION_COOKIE);
-    const valid = cookieVal
-      ? await verifySessionToken(cookieVal, sessionSigningKey(secrets))
-      : false;
-    if (!valid) {
-      return c.redirect("/?error=auth_required");
-    }
+  const allowedEmails = parseAllowedEmails(secrets.ALLOWED_EMAILS);
+  if (allowedEmails.length === 0) {
+    return c.redirect("/?auth_error=sso_not_enabled");
   }
 
   const client = await resolveGoogleClientConfig(c.env.DB, secrets);
   if (!client.clientId || !client.clientSecret) {
-    return c.redirect("/?error=google_client_not_configured");
+    return c.redirect("/?auth_error=google_client_not_configured");
   }
 
-  const state = generateRandomToken(24);
+  const existingGscTokens = await getGoogleTokens(c.env.DB, secrets.APP_SECRET);
+  const state = `login:${generateRandomToken(24)}`;
   setCookie(c, OAUTH_STATE_COOKIE, state, {
     httpOnly: true,
     sameSite: "Lax",
@@ -242,11 +316,46 @@ app.get("/auth/google/start", async (c) => {
     clientId: client.clientId,
     redirectUri,
     state,
+    includeGscScope: !existingGscTokens,
+    forceConsent: !existingGscTokens,
   });
   return c.redirect(authUrl);
 });
 
-// Google OAuth Callback
+// Google Search Console OAuth Start (requires active session when auth is enabled)
+app.get("/auth/google/start", async (c) => {
+  const secrets = getSecrets(c.env);
+  const session = await evaluateSession(getCookie(c, SESSION_COOKIE), secrets);
+  if (!session.authenticated) {
+    return c.redirect("/?auth_error=auth_required");
+  }
+
+  const client = await resolveGoogleClientConfig(c.env.DB, secrets);
+  if (!client.clientId || !client.clientSecret) {
+    return c.redirect("/?oauth_error=google_client_not_configured");
+  }
+
+  const state = `gsc:${generateRandomToken(24)}`;
+  setCookie(c, OAUTH_STATE_COOKIE, state, {
+    httpOnly: true,
+    sameSite: "Lax",
+    secure: isSecureRequest(c.req.url),
+    path: "/auth/google",
+    maxAge: 600,
+  });
+
+  const redirectUri = `${new URL(c.req.url).origin}/auth/google/callback`;
+  const authUrl = buildGoogleAuthUrl({
+    clientId: client.clientId,
+    redirectUri,
+    state,
+    includeGscScope: true,
+    forceConsent: true,
+  });
+  return c.redirect(authUrl);
+});
+
+// Shared Google OAuth Callback (handles both SSO login and GSC connection)
 app.get("/auth/google/callback", async (c) => {
   const secrets = getSecrets(c.env);
   const error = c.req.query("error");
@@ -268,6 +377,7 @@ app.get("/auth/google/callback", async (c) => {
     return c.redirect("/?oauth_error=state_mismatch");
   }
 
+  const isLoginFlow = returnedState.startsWith("login:");
   const client = await resolveGoogleClientConfig(c.env.DB, secrets);
   if (!client.clientId || !client.clientSecret) {
     return c.redirect("/?oauth_error=missing_client");
@@ -275,16 +385,76 @@ app.get("/auth/google/callback", async (c) => {
 
   try {
     const redirectUri = `${new URL(c.req.url).origin}/auth/google/callback`;
-    const tokens = await exchangeGoogleCode({
+    const result = await exchangeGoogleCode({
       code,
       clientId: client.clientId,
       clientSecret: client.clientSecret,
       redirectUri,
     });
-    if (!tokens.refreshToken) {
+
+    if (isLoginFlow) {
+      const allowedEmails = parseAllowedEmails(secrets.ALLOWED_EMAILS);
+      if (
+        !result.emailVerified ||
+        !result.email ||
+        !allowedEmails.includes(result.email)
+      ) {
+        console.warn(
+          JSON.stringify({
+            message: "google sso access denied",
+            email: result.email,
+            emailVerified: result.emailVerified,
+          })
+        );
+        return c.redirect("/?auth_error=not_authorized");
+      }
+
+      const expiresAt = Date.now() + SESSION_TTL_SECONDS * 1000;
+      const sessionToken = await signSessionToken(
+        expiresAt,
+        sessionSigningKey(secrets),
+        result.email
+      );
+      setCookie(c, SESSION_COOKIE, sessionToken, {
+        httpOnly: true,
+        sameSite: "Lax",
+        secure: isSecureRequest(c.req.url),
+        path: "/",
+        maxAge: SESSION_TTL_SECONDS,
+      });
+
+      // If this first-time SSO login also granted a GSC refresh token, auto-connect GSC
+      if (result.tokens.refreshToken) {
+        const existingGsc = await getGoogleTokens(c.env.DB, secrets.APP_SECRET);
+        if (!existingGsc) {
+          await saveGoogleTokens(c.env.DB, result.tokens, secrets.APP_SECRET);
+          c.executionCtx.waitUntil(
+            syncAllSources(c.env.DB, secrets, "manual", 95).catch((err) => {
+              console.error(
+                JSON.stringify({
+                  message: "post-sso initial sync failed",
+                  error: err instanceof Error ? err.message : String(err),
+                })
+              );
+            })
+          );
+          return c.redirect("/?google_connected=1");
+        }
+      }
+
+      return c.redirect("/");
+    }
+
+    // GSC connection flow: verify user session when auth is enabled
+    const session = await evaluateSession(getCookie(c, SESSION_COOKIE), secrets);
+    if (!session.authenticated) {
+      return c.redirect("/?auth_error=auth_required");
+    }
+
+    if (!result.tokens.refreshToken) {
       return c.redirect("/?oauth_error=no_refresh_token");
     }
-    await saveGoogleTokens(c.env.DB, tokens, secrets.APP_SECRET);
+    await saveGoogleTokens(c.env.DB, result.tokens, secrets.APP_SECRET);
 
     // Kick off initial sync in the background after redirect
     c.executionCtx.waitUntil(

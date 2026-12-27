@@ -58,9 +58,18 @@ export async function setSecretSetting(
 export interface RuntimeSecrets {
   APP_SECRET?: string;
   DASHBOARD_PASSWORD?: string;
+  ALLOWED_EMAILS?: string;
   GOOGLE_CLIENT_ID?: string;
   GOOGLE_CLIENT_SECRET?: string;
   BING_API_KEY?: string;
+}
+
+export function parseAllowedEmails(raw?: string): string[] {
+  if (!raw) return [];
+  return raw
+    .split(/[,\s]+/)
+    .map((e) => e.trim().toLowerCase())
+    .filter((e) => e.includes("@"));
 }
 
 export async function resolveGoogleClientConfig(

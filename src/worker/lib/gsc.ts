@@ -11,20 +11,28 @@ const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
 const GSC_API_BASE = "https://www.googleapis.com/webmasters/v3";
 
 export const GSC_OAUTH_SCOPE =
-  "https://www.googleapis.com/auth/webmasters.readonly https://www.googleapis.com/auth/userinfo.email";
+  "openid email https://www.googleapis.com/auth/webmasters.readonly";
+
+export const GOOGLE_LOGIN_SCOPE = "openid email";
 
 export function buildGoogleAuthUrl(params: {
   clientId: string;
   redirectUri: string;
   state: string;
+  includeGscScope?: boolean;
+  forceConsent?: boolean;
 }): string {
+  const includeGsc = params.includeGscScope ?? true;
+  const forceConsent = params.forceConsent ?? includeGsc;
   const url = new URL(GOOGLE_AUTH_ENDPOINT);
   url.searchParams.set("client_id", params.clientId);
   url.searchParams.set("redirect_uri", params.redirectUri);
   url.searchParams.set("response_type", "code");
-  url.searchParams.set("scope", GSC_OAUTH_SCOPE);
-  url.searchParams.set("access_type", "offline");
-  url.searchParams.set("prompt", "consent");
+  url.searchParams.set("scope", includeGsc ? GSC_OAUTH_SCOPE : GOOGLE_LOGIN_SCOPE);
+  if (includeGsc) {
+    url.searchParams.set("access_type", "offline");
+  }
+  url.searchParams.set("prompt", forceConsent ? "consent" : "select_account");
   url.searchParams.set("include_granted_scopes", "true");
   url.searchParams.set("state", params.state);
   return url.toString();
@@ -38,12 +46,18 @@ interface GoogleTokenResponse {
   error_description?: string;
 }
 
+export interface GoogleCodeExchangeResult {
+  tokens: GoogleTokens;
+  email: string | null;
+  emailVerified: boolean;
+}
+
 export async function exchangeGoogleCode(params: {
   code: string;
   clientId: string;
   clientSecret: string;
   redirectUri: string;
-}): Promise<GoogleTokens> {
+}): Promise<GoogleCodeExchangeResult> {
   const body = new URLSearchParams({
     code: params.code,
     client_id: params.clientId,
@@ -63,24 +77,30 @@ export async function exchangeGoogleCode(params: {
     throw new Error(data.error_description || data.error || "Google OAuth token exchange failed");
   }
 
-  let email: string | undefined;
+  let email: string | null = null;
+  let emailVerified = false;
   try {
     const userRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
       headers: { Authorization: `Bearer ${data.access_token}` },
     });
     if (userRes.ok) {
-      const userJson = (await userRes.json()) as { email?: string };
-      email = userJson.email;
+      const userJson = (await userRes.json()) as { email?: string; verified_email?: boolean };
+      email = userJson.email ? userJson.email.trim().toLowerCase() : null;
+      emailVerified = userJson.verified_email === true;
     }
   } catch {
-    // Non-fatal: email is display-only
+    // Handled by caller when email verification is required for SSO
   }
 
   return {
-    accessToken: data.access_token,
-    refreshToken: data.refresh_token ?? "",
-    expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
+    tokens: {
+      accessToken: data.access_token,
+      refreshToken: data.refresh_token ?? "",
+      expiresAt: Date.now() + (data.expires_in ?? 3600) * 1000,
+      email: email ?? undefined,
+    },
     email,
+    emailVerified,
   };
 }
 

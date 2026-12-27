@@ -21,7 +21,7 @@ Stop tab-hopping between Google Search Console and Bing Webmaster Tools across a
 - **One-Time OAuth + API Key Setup** — Sign in once with Google OAuth 2.0 to discover all verified GSC properties automatically; paste your Bing Webmaster API key with instant validation.
 - **Daily Cron Auto-Sync** — Scheduled Cloudflare Worker cron (`0 6 * * *`) refreshes data into D1 so dashboard loads stay instant and historical metrics accumulate beyond API retention limits.
 - **Built-in Demo Mode** — Seed 8 realistic projects (180 days of GSC + Bing data) with one click to preview the UI before connecting credentials.
-- **Privacy & Security First** — Your search data stays in your own Cloudflare D1 database. Stored tokens and keys are encrypted at rest with AES-GCM (`APP_SECRET`), and optional password protection (`DASHBOARD_PASSWORD`) secures public `*.workers.dev` URLs with HttpOnly HMAC-signed cookies.
+- **Privacy & Security First** — Your search data stays in your own Cloudflare D1 database. Stored tokens and keys are encrypted at rest with AES-GCM (`APP_SECRET`), and built-in **Google SSO** (`ALLOWED_EMAILS`) or password protection (`DASHBOARD_PASSWORD`) locks down public `*.workers.dev` URLs with HttpOnly HMAC-signed cookies.
 
 ---
 
@@ -85,11 +85,16 @@ npm run db:migrate:remote
 # Encrypts stored OAuth tokens / API keys in D1 and signs session cookies
 openssl rand -hex 32 | npx wrangler secret put APP_SECRET
 
-# Protects your public workers.dev URL with a login screen (strongly recommended)
+# Option A (Recommended): Restrict access via Google SSO to specific Google email(s)
+npx wrangler secret put ALLOWED_EMAILS        # e.g. you@gmail.com
+npx wrangler secret put GOOGLE_CLIENT_ID
+npx wrangler secret put GOOGLE_CLIENT_SECRET
+
+# Option B: Or protect with a shared password
 npx wrangler secret put DASHBOARD_PASSWORD
 ```
 
-*(Optional: you can also store `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, and `BING_API_KEY` as Worker secrets via `wrangler secret put`, or enter them directly in the Settings UI.)*
+*(When `ALLOWED_EMAILS` is enabled, signing in with Google authenticates you into the board **and** automatically connects Google Search Console in a single click using the same OAuth app and callback URL.)*
 
 ### 3. Build and deploy
 ```bash
@@ -130,7 +135,8 @@ See [`.dev.vars.example`](.dev.vars.example) for local environment configuration
 | Secret | Required | Description |
 | --- | --- | --- |
 | `APP_SECRET` | Recommended | 32-byte secret used to encrypt credentials in D1 (AES-GCM) and sign session cookies (HMAC-SHA256). |
-| `DASHBOARD_PASSWORD` | Recommended (prod) | Enables password login for the dashboard UI and all `/api/*` endpoints. |
+| `ALLOWED_EMAILS` | Recommended (prod) | Comma-separated allowlist of verified Google emails permitted to sign in via Google SSO. |
+| `DASHBOARD_PASSWORD` | Optional | Enables password login for the dashboard UI and all `/api/*` endpoints. |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth Client ID (can also be configured in the Settings UI). |
 | `GOOGLE_CLIENT_SECRET` | Optional | Google OAuth Client Secret (can also be configured in the Settings UI). |
 | `BING_API_KEY` | Optional | Bing Webmaster API Key (can also be configured in the Settings UI). |

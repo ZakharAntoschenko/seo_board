@@ -97,17 +97,72 @@ async function hmacHex(data: string, secret: string): Promise<string> {
   return Array.from(new Uint8Array(sig), (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-export async function signSessionToken(expiresAtMs: number, secret: string): Promise<string> {
+export interface VerifiedSession {
+  valid: boolean;
+  email: string | null;
+  kind: "password" | "google" | null;
+}
+
+function toBase64Url(input: string): string {
+  return bytesToBase64(encoder.encode(input))
+    .replace(/\+/g, "-")
+    .replace(/\//g, "_")
+    .replace(/=+$/, "");
+}
+
+function fromBase64Url(input: string): string {
+  const padded = input.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (input.length % 4)) % 4);
+  return decoder.decode(base64ToBytes(padded));
+}
+
+export async function signSessionToken(
+  expiresAtMs: number,
+  secret: string,
+  email?: string
+): Promise<string> {
+  if (email) {
+    const emailB64 = toBase64Url(email.trim().toLowerCase());
+    const payload = `v2.${emailB64}.${expiresAtMs}`;
+    const sig = await hmacHex(payload, secret);
+    return `${payload}.${sig}`;
+  }
   const payload = `v1.${expiresAtMs}`;
   const sig = await hmacHex(payload, secret);
   return `${payload}.${sig}`;
 }
 
-export async function verifySessionToken(token: string, secret: string): Promise<boolean> {
+export async function verifySessionToken(
+  token: string,
+  secret: string
+): Promise<VerifiedSession> {
   const parts = token.split(".");
-  if (parts.length !== 3 || parts[0] !== "v1") return false;
-  const expiresAtMs = Number(parts[1]);
-  if (!Number.isFinite(expiresAtMs) || Date.now() > expiresAtMs) return false;
-  const expectedSig = await hmacHex(`${parts[0]}.${parts[1]}`, secret);
-  return timingSafeEqualStrings(parts[2], expectedSig);
+  if (parts.length === 3 && parts[0] === "v1") {
+    const expiresAtMs = Number(parts[1]);
+    if (!Number.isFinite(expiresAtMs) || Date.now() > expiresAtMs) {
+      return { valid: false, email: null, kind: null };
+    }
+    const expectedSig = await hmacHex(`${parts[0]}.${parts[1]}`, secret);
+    const valid = await timingSafeEqualStrings(parts[2], expectedSig);
+    return { valid, email: null, kind: valid ? "password" : null };
+  }
+
+  if (parts.length === 4 && parts[0] === "v2") {
+    const expiresAtMs = Number(parts[2]);
+    if (!Number.isFinite(expiresAtMs) || Date.now() > expiresAtMs) {
+      return { valid: false, email: null, kind: null };
+    }
+    const expectedSig = await hmacHex(`${parts[0]}.${parts[1]}.${parts[2]}`, secret);
+    const valid = await timingSafeEqualStrings(parts[3], expectedSig);
+    if (!valid) {
+      return { valid: false, email: null, kind: null };
+    }
+    try {
+      const email = fromBase64Url(parts[1]).trim().toLowerCase();
+      return { valid: Boolean(email), email: email || null, kind: email ? "google" : null };
+    } catch {
+      return { valid: false, email: null, kind: null };
+    }
+  }
+
+  return { valid: false, email: null, kind: null };
 }

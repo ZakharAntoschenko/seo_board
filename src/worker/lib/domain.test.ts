@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decryptSecret, encryptSecret, signSessionToken, verifySessionToken } from "./crypto";
 import { displayNameFromDomain, normalizeDomain, parseBingDate } from "./domain";
+import { parseAllowedEmails } from "./settings";
 
 describe("domain normalization", () => {
   it("merges GSC sc-domain, https www, and plain http variants to the same domain", () => {
@@ -18,7 +19,6 @@ describe("domain normalization", () => {
 
 describe("parseBingDate", () => {
   it("parses Bing WCF /Date(ms-offset)/ format", () => {
-    // 2024-06-01T00:00:00-07:00 => UTC 2024-06-01T07:00:00Z (1717225200000)
     expect(parseBingDate("/Date(1717225200000-0700)/")).toBe("2024-06-01");
   });
 
@@ -37,7 +37,7 @@ describe("parseBingDate", () => {
   });
 });
 
-describe("crypto helpers", () => {
+describe("crypto & auth helpers", () => {
   it("encrypts and decrypts secrets with AES-GCM", async () => {
     const secret = "test-app-secret-key-32-chars-min";
     const encrypted = await encryptSecret("my-bing-api-key-12345", secret);
@@ -48,13 +48,35 @@ describe("crypto helpers", () => {
     expect(decrypted).toBe("my-bing-api-key-12345");
   });
 
-  it("signs and verifies session cookies with expiration", async () => {
+  it("signs and verifies password session cookies with expiration", async () => {
     const secret = "cookie-secret";
     const validToken = await signSessionToken(Date.now() + 60_000, secret);
-    expect(await verifySessionToken(validToken, secret)).toBe(true);
-    expect(await verifySessionToken(validToken, "wrong-secret")).toBe(false);
+    const verified = await verifySessionToken(validToken, secret);
+    expect(verified).toEqual({ valid: true, email: null, kind: "password" });
+
+    const wrongSecret = await verifySessionToken(validToken, "wrong-secret");
+    expect(wrongSecret.valid).toBe(false);
 
     const expiredToken = await signSessionToken(Date.now() - 1000, secret);
-    expect(await verifySessionToken(expiredToken, secret)).toBe(false);
+    const expired = await verifySessionToken(expiredToken, secret);
+    expect(expired.valid).toBe(false);
+  });
+
+  it("signs and verifies Google SSO email-scoped session cookies", async () => {
+    const secret = "cookie-secret";
+    const token = await signSessionToken(Date.now() + 60_000, secret, "Owner@Example.com");
+    const verified = await verifySessionToken(token, secret);
+    expect(verified).toEqual({ valid: true, email: "owner@example.com", kind: "google" });
+
+    const tampered = token.replace("v2.", "v2.x");
+    expect((await verifySessionToken(tampered, secret)).valid).toBe(false);
+  });
+
+  it("parses comma and space separated ALLOWED_EMAILS lists", () => {
+    expect(parseAllowedEmails("Alice@Example.com, bob@test.io  invalid")).toEqual([
+      "alice@example.com",
+      "bob@test.io",
+    ]);
+    expect(parseAllowedEmails(undefined)).toEqual([]);
   });
 });

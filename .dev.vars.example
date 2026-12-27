@@ -1,4 +1,8 @@
-# Optional: Protect the dashboard with a login password (strongly recommended in production)
+# Optional: Restrict dashboard access via Google SSO (comma-separated verified Google emails)
+# Requires GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET to be configured
+# ALLOWED_EMAILS=you@gmail.com
+
+# Optional: Protect the dashboard with a login password
 # DASHBOARD_PASSWORD=change-me-to-a-strong-password
 
 # Optional: Secret used to sign session cookies and encrypt stored API keys/tokens in D1

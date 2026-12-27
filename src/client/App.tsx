@@ -37,9 +37,23 @@ type SortKey = "clicks" | "impressions" | "growth" | "position" | "name";
 export function App() {
   const [authState, setAuthState] = useState<{
     checked: boolean;
+    authRequired: boolean;
+    googleSsoEnabled: boolean;
+    googleClientConfigured: boolean;
     passwordRequired: boolean;
     authenticated: boolean;
-  }>({ checked: false, passwordRequired: false, authenticated: true });
+    userEmail: string | null;
+    redirectUri: string;
+  }>({
+    checked: false,
+    authRequired: false,
+    googleSsoEnabled: false,
+    googleClientConfigured: false,
+    passwordRequired: false,
+    authenticated: true,
+    userEmail: null,
+    redirectUri: "",
+  });
   const [passwordInput, setPasswordInput] = useState("");
   const [loginError, setLoginError] = useState<string | null>(null);
 
@@ -69,7 +83,7 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Check OAuth callback query params on initial load
+  // Check OAuth / SSO callback query params on initial load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("google_connected") === "1") {
@@ -78,6 +92,16 @@ export function App() {
     } else if (params.get("oauth_error")) {
       showToast(`Google OAuth error: ${params.get("oauth_error")}`, "error");
       window.history.replaceState({}, "", "/");
+    } else if (params.get("auth_error")) {
+      const code = params.get("auth_error");
+      if (code === "not_authorized") {
+        setLoginError("Access denied: this Google account is not authorized for this board.");
+      } else if (code === "google_client_not_configured") {
+        setLoginError("Google OAuth Client ID & Secret are not configured on the Worker yet.");
+      } else {
+        setLoginError(`Sign-in error: ${code}`);
+      }
+      window.history.replaceState({}, "", "/");
     }
   }, [showToast]);
 
@@ -85,12 +109,17 @@ export function App() {
     try {
       const res = await fetch("/api/auth/status");
       const data = (await res.json()) as {
+        authRequired: boolean;
+        googleSsoEnabled: boolean;
+        googleClientConfigured: boolean;
         passwordRequired: boolean;
         authenticated: boolean;
+        userEmail: string | null;
+        redirectUri: string;
       };
       setAuthState({ checked: true, ...data });
     } catch {
-      setAuthState({ checked: true, passwordRequired: false, authenticated: true });
+      setAuthState((prev) => ({ ...prev, checked: true, authenticated: true }));
     }
   }, []);
 
@@ -107,7 +136,7 @@ export function App() {
         fetch("/api/settings"),
       ]);
       if (overviewRes.status === 401 || settingsRes.status === 401) {
-        setAuthState({ checked: true, passwordRequired: true, authenticated: false });
+        setAuthState((prev) => ({ ...prev, checked: true, authRequired: true, authenticated: false }));
         return;
       }
       const [overviewData, settingsData] = (await Promise.all([
@@ -142,12 +171,17 @@ export function App() {
       return;
     }
     setPasswordInput("");
-    setAuthState({ checked: true, passwordRequired: true, authenticated: true });
+    setAuthState((prev) => ({ ...prev, checked: true, authenticated: true }));
   };
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
-    setAuthState({ checked: true, passwordRequired: true, authenticated: false });
+    setAuthState((prev) => ({
+      ...prev,
+      checked: true,
+      authenticated: false,
+      userEmail: null,
+    }));
   };
 
   const handleQuickSync = async () => {
@@ -224,43 +258,102 @@ export function App() {
     );
   }
 
-  if (authState.passwordRequired && !authState.authenticated) {
+  if (authState.authRequired && !authState.authenticated) {
     return (
       <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
-        <form
-          onSubmit={handleLogin}
-          className="w-full max-w-sm rounded-2xl border border-slate-800 bg-slate-900/70 p-6 shadow-2xl"
-        >
-          <div className="flex items-center gap-2.5">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-500/30">
-              <Lock className="h-4 w-4" />
+        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/75 p-7 shadow-2xl">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-500/30">
+              <Lock className="h-5 w-5" />
             </div>
             <div>
               <h1 className="text-base font-semibold text-white">SEO Board</h1>
-              <p className="text-xs text-slate-400">Sign in to protected dashboard</p>
+              <p className="text-xs text-slate-400">
+                {authState.googleSsoEnabled
+                  ? "Restricted to authorized Google accounts"
+                  : "Sign in to protected dashboard"}
+              </p>
             </div>
           </div>
 
-          <div className="mt-5">
-            <label className="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
-            <input
-              type="password"
-              value={passwordInput}
-              onChange={(e) => setPasswordInput(e.target.value)}
-              autoFocus
-              className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
-              placeholder="••••••••"
-            />
-            {loginError && <p className="mt-2 text-xs text-rose-400">{loginError}</p>}
-          </div>
+          {loginError && (
+            <div className="mt-5 rounded-xl border border-rose-500/30 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200">
+              {loginError}
+            </div>
+          )}
 
-          <button
-            type="submit"
-            className="mt-4 w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400"
-          >
-            Sign in
-          </button>
-        </form>
+          {authState.googleSsoEnabled && (
+            <div className="mt-6">
+              {authState.googleClientConfigured ? (
+                <a
+                  href="/auth/login/google"
+                  className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100"
+                >
+                  <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="#4285F4"
+                      d="M23.745 12.27c0-.79-.07-1.54-.19-2.27h-11.3v4.51h6.47c-.29 1.48-1.14 2.73-2.4 3.58v3h3.86c2.26-2.09 3.56-5.17 3.56-8.82z"
+                    />
+                    <path
+                      fill="#34A853"
+                      d="M12.255 24c3.24 0 5.95-1.08 7.93-2.91l-3.86-3c-1.08.72-2.45 1.16-4.07 1.16-3.13 0-5.78-2.11-6.73-4.96h-3.98v3.09C3.515 21.3 7.565 24 12.255 24z"
+                    />
+                    <path
+                      fill="#FBBC05"
+                      d="M5.525 14.29c-.25-.72-.38-1.49-.38-2.29s.14-1.57.38-2.29V6.62h-3.98a11.86 11.86 0 0 0 0 10.76l3.98-3.09z"
+                    />
+                    <path
+                      fill="#EA4335"
+                      d="M12.255 4.75c1.77 0 3.35.61 4.6 1.8l3.42-3.42C18.205 1.19 15.495 0 12.255 0c-4.69 0-8.74 2.7-10.71 6.62l3.98 3.09c.95-2.85 3.6-4.96 6.73-4.96z"
+                    />
+                  </svg>
+                  Continue with Google
+                </a>
+              ) : (
+                <div className="rounded-xl border border-amber-500/25 bg-amber-950/20 p-4 text-xs text-amber-100">
+                  <p className="font-semibold text-amber-200">
+                    Complete Google OAuth setup to sign in
+                  </p>
+                  <p className="mt-1.5 text-slate-300">
+                    Set <code className="text-sky-300">GOOGLE_CLIENT_ID</code> and{" "}
+                    <code className="text-sky-300">GOOGLE_CLIENT_SECRET</code> via Wrangler
+                    secrets, and add this Redirect URI in Google Cloud Console:
+                  </p>
+                  <code className="mt-2 block break-all rounded-lg bg-slate-950/80 px-2.5 py-2 text-[11px] text-sky-300">
+                    {authState.redirectUri || `${window.location.origin}/auth/google/callback`}
+                  </code>
+                </div>
+              )}
+            </div>
+          )}
+
+          {authState.passwordRequired && (
+            <form onSubmit={handleLogin} className="mt-5">
+              {authState.googleSsoEnabled && (
+                <div className="mb-4 flex items-center gap-3 text-[11px] text-slate-500">
+                  <div className="h-px flex-1 bg-slate-800" />
+                  <span>or password</span>
+                  <div className="h-px flex-1 bg-slate-800" />
+                </div>
+              )}
+              <label className="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
+              <input
+                type="password"
+                value={passwordInput}
+                onChange={(e) => setPasswordInput(e.target.value)}
+                autoFocus={!authState.googleSsoEnabled}
+                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+                placeholder="••••••••"
+              />
+              <button
+                type="submit"
+                className="mt-4 w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400"
+              >
+                Sign in
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     );
   }
@@ -389,12 +482,12 @@ export function App() {
               <span className="hidden sm:inline">Settings</span>
             </button>
 
-            {authState.passwordRequired && (
+            {authState.authRequired && (
               <button
                 type="button"
                 onClick={handleLogout}
                 className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-400 hover:text-white"
-                title="Sign out"
+                title={authState.userEmail ? `Sign out (${authState.userEmail})` : "Sign out"}
               >
                 <LogOut className="h-3.5 w-3.5" />
               </button>
