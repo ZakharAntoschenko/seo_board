@@ -217,6 +217,7 @@ export async function fetchGscDailyStats(
       startDate,
       endDate,
       dimensions: ["date"],
+      dataState: "all",
       rowLimit: 1000,
     }),
   });

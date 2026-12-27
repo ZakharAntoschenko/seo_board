@@ -153,14 +153,25 @@ export async function buildPortfolioOverview(
   const activeProjects = projectsRes.results;
   const hasDemoData = activeProjects.some((p) => p.is_demo === 1);
 
-  const latestRow = await db
-    .prepare(
-      `SELECT MAX(m.date) AS max_date
-       FROM daily_metrics m
-       INNER JOIN projects p ON p.id = m.project_id
-       WHERE p.is_active = 1`
-    )
-    .first<{ max_date: string | null }>();
+  const latestRow =
+    source === "all"
+      ? await db
+          .prepare(
+            `SELECT MAX(m.date) AS max_date
+             FROM daily_metrics m
+             INNER JOIN projects p ON p.id = m.project_id
+             WHERE p.is_active = 1`
+          )
+          .first<{ max_date: string | null }>()
+      : await db
+          .prepare(
+            `SELECT MAX(m.date) AS max_date
+             FROM daily_metrics m
+             INNER JOIN projects p ON p.id = m.project_id
+             WHERE p.is_active = 1 AND m.source = ?`
+          )
+          .bind(source)
+          .first<{ max_date: string | null }>();
 
   const endDate = latestRow?.max_date ?? addDaysUTC(formatDateUTC(new Date()), -2);
   const startDate = addDaysUTC(endDate, -(safeDays - 1));

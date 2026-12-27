@@ -138,12 +138,10 @@ export async function syncAllSources(
   if (gscToken) {
     try {
       const gscSites = await fetchGscSites(gscToken);
-      // Prefer sc-domain: over URL-prefix when both exist for the same normalized domain
-      const sorted = [...gscSites].sort((a, b) => {
-        const aIsDomain = a.siteUrl.startsWith("sc-domain:") ? 0 : 1;
-        const bIsDomain = b.siteUrl.startsWith("sc-domain:") ? 0 : 1;
-        return aIsDomain - bIsDomain;
-      });
+      // Prefer sc-domain: > https:// > http:// when multiple properties share a domain
+      const priority = (url: string) =>
+        url.startsWith("sc-domain:") ? 0 : url.startsWith("https://") ? 1 : 2;
+      const sorted = [...gscSites].sort((a, b) => priority(a.siteUrl) - priority(b.siteUrl));
       const seenDomains = new Set<string>();
       for (const site of sorted) {
         const domain = normalizeDomain(site.siteUrl);
