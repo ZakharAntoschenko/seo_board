@@ -1,14 +1,11 @@
 import {
   Check,
-  CheckCircle2,
   Copy,
   Database,
   Eye,
   EyeOff,
-  KeyRound,
   RefreshCw,
   ShieldCheck,
-  Sparkles,
   Trash2,
   X,
 } from "lucide-react";
@@ -36,20 +33,15 @@ export function SettingsModal({
   const [tab, setTab] = useState<Tab>("integrations");
   const [copied, setCopied] = useState(false);
 
-  // Google client credentials form
   const [googleClientId, setGoogleClientId] = useState("");
   const [googleClientSecret, setGoogleClientSecret] = useState("");
   const [savingGoogle, setSavingGoogle] = useState(false);
 
-  // Bing API key form
   const [bingKey, setBingKey] = useState("");
   const [savingBing, setSavingBing] = useState(false);
 
-  // Projects list
   const [projects, setProjects] = useState<ManagedProject[]>([]);
   const [editingNames, setEditingNames] = useState<Record<string, string>>({});
-
-  // Sync / Demo states
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   useEffect(() => {
@@ -100,7 +92,7 @@ export function SettingsModal({
       if (!res.ok) throw new Error(data.error || "Failed to save credentials");
       setGoogleClientSecret("");
       await onChanged();
-      onToast("Google OAuth client saved. Click \"Sign in with Google\" to connect.");
+      onToast("Google OAuth client saved.");
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Error saving credentials", "error");
     } finally {
@@ -132,7 +124,7 @@ export function SettingsModal({
       if (!res.ok) throw new Error(data.error || "Invalid Bing API key");
       setBingKey("");
       await onChanged();
-      onToast(`Bing connected! Sites discovered: ${data.sitesFound ?? 0}`);
+      onToast(`Bing connected — ${data.sitesFound ?? 0} sites discovered`);
     } catch (err) {
       onToast(err instanceof Error ? err.message : "Error verifying Bing key", "error");
     } finally {
@@ -199,7 +191,7 @@ export function SettingsModal({
         onToast(data.errors?.[0] || "Sync failed", "error");
       } else {
         onToast(
-          `Synced: GSC (${data.gscSitesSynced ?? 0}), Bing (${data.bingSitesSynced ?? 0}), rows: ${data.rowsUpserted ?? 0}`
+          `Synced GSC (${data.gscSitesSynced ?? 0}), Bing (${data.bingSitesSynced ?? 0}), ${data.rowsUpserted ?? 0} rows`
         );
       }
     } catch {
@@ -214,7 +206,7 @@ export function SettingsModal({
     try {
       await fetch("/api/demo/seed", { method: "POST" });
       await onChanged();
-      onToast("Loaded 8 demo projects (180 days of GSC + Bing data)");
+      onToast("Loaded 8 demo projects");
       onClose();
     } finally {
       setBusyAction(null);
@@ -234,34 +226,31 @@ export function SettingsModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[2px] dark:bg-black/70"
       onClick={onClose}
     >
       <div
-        className="flex max-h-[90vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 shadow-2xl"
+        className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#111113]"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
-        <div className="flex items-center justify-between border-b border-slate-800 px-6 py-4">
-          <div className="flex items-center gap-2.5">
-            <KeyRound className="h-5 w-5 text-sky-400" />
-            <h2 className="text-base font-semibold text-white">SEO Board Settings</h2>
-          </div>
+        <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
+          <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">Settings</h2>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-md p-1 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white"
             aria-label="Close settings"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Tabs */}
-        <div className="flex gap-1 border-b border-slate-800 px-6 pt-2">
+        <div className="flex gap-5 border-b border-zinc-200 px-5 dark:border-zinc-800">
           {(
             [
-              ["integrations", "Integrations (GSC & Bing)"],
+              ["integrations", "Integrations"],
               ["projects", "Projects"],
               ["sync", "Sync & Demo"],
             ] as const
@@ -270,10 +259,10 @@ export function SettingsModal({
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`border-b-2 px-3 py-2.5 text-xs font-medium transition ${
+              className={`border-b-2 py-2.5 text-xs font-medium transition ${
                 tab === id
-                  ? "border-sky-400 text-sky-300"
-                  : "border-transparent text-slate-400 hover:text-slate-200"
+                  ? "border-zinc-900 text-zinc-950 dark:border-white dark:text-white"
+                  : "border-transparent text-zinc-500 hover:text-zinc-800 dark:text-zinc-400 dark:hover:text-zinc-200"
               }`}
             >
               {label}
@@ -282,81 +271,77 @@ export function SettingsModal({
         </div>
 
         {/* Content */}
-        <div className="flex-1 space-y-5 overflow-y-auto p-6">
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
           {tab === "integrations" && (
             <>
-              {/* Google Search Console OAuth Card */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
+              {/* Google Search Console */}
+              <div className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-semibold text-white">
-                      Google Search Console (OAuth 2.0)
+                    <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      Google Search Console
                     </h3>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      Sign in once with your Google account to automatically discover all verified
-                      properties.
+                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                      OAuth 2.0 connection — discovers all verified properties in your account.
                     </p>
                   </div>
                   {settings?.google.connected ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/15 px-2.5 py-1 text-xs font-medium text-emerald-300 ring-1 ring-emerald-500/30">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-700 dark:text-emerald-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-600 dark:bg-emerald-400" />
                       {settings.google.email || "Connected"}
                     </span>
                   ) : (
-                    <span className="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-400">
-                      Not connected
-                    </span>
+                    <span className="text-xs text-zinc-400 dark:text-zinc-500">Not connected</span>
                   )}
                 </div>
 
-                {/* Redirect URI helper */}
-                <div className="mt-4 rounded-lg border border-slate-800 bg-slate-950/70 p-3">
+                {/* Redirect URI */}
+                <div className="mt-3.5 rounded-md border border-zinc-200 bg-zinc-50 p-2.5 dark:border-zinc-800 dark:bg-zinc-950">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-medium text-slate-400">
-                      Authorized Redirect URI (add to Google Cloud Console):
+                    <span className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                      Authorized Redirect URI
                     </span>
                     <button
                       type="button"
                       onClick={copyRedirectUri}
-                      className="inline-flex items-center gap-1 rounded-md bg-slate-800 px-2 py-1 text-[11px] text-slate-200 hover:bg-slate-700"
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-zinc-600 hover:text-zinc-950 dark:text-zinc-400 dark:hover:text-white"
                     >
                       {copied ? (
-                        <Check className="h-3 w-3 text-emerald-400" />
+                        <Check className="h-3 w-3 text-emerald-600" />
                       ) : (
                         <Copy className="h-3 w-3" />
                       )}
                       {copied ? "Copied" : "Copy"}
                     </button>
                   </div>
-                  <code className="mt-1.5 block break-all text-xs text-sky-300">
+                  <code className="mt-1 block break-all font-mono text-[11px] text-zinc-800 dark:text-zinc-200">
                     {settings?.redirectUri ?? `${window.location.origin}/auth/google/callback`}
                   </code>
                 </div>
 
-                {/* Client ID & Secret form (skipped if set via Worker Secrets) */}
                 {settings?.google.clientSource === "env" ? (
-                  <div className="mt-3 flex items-center gap-2 rounded-lg bg-emerald-950/30 px-3 py-2 text-xs text-emerald-300 ring-1 ring-emerald-500/20">
-                    <ShieldCheck className="h-4 w-4 shrink-0" />
-                    OAuth Client ID and Secret are configured via Cloudflare Worker Secrets.
+                  <div className="mt-3 flex items-center gap-2 text-xs text-zinc-600 dark:text-zinc-400">
+                    <ShieldCheck className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
+                    Client ID &amp; Secret configured via Cloudflare Worker Secrets.
                   </div>
                 ) : (
-                  <form onSubmit={handleSaveGoogleClient} className="mt-4 space-y-3">
+                  <form onSubmit={handleSaveGoogleClient} className="mt-3.5 space-y-3">
                     <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                       <div>
-                        <label className="mb-1 block text-[11px] font-medium text-slate-400">
-                          Google OAuth Client ID
+                        <label className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                          Client ID
                         </label>
                         <input
                           type="text"
                           value={googleClientId}
                           onChange={(e) => setGoogleClientId(e.target.value)}
                           placeholder="123456-abc.apps.googleusercontent.com"
-                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-600 focus:border-sky-500 focus:outline-none"
+                          className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-zinc-400"
                         />
                       </div>
                       <div>
-                        <label className="mb-1 block text-[11px] font-medium text-slate-400">
-                          Google OAuth Client Secret
+                        <label className="mb-1 block text-[11px] font-medium text-zinc-600 dark:text-zinc-400">
+                          Client Secret
                         </label>
                         <input
                           type="password"
@@ -364,24 +349,24 @@ export function SettingsModal({
                           onChange={(e) => setGoogleClientSecret(e.target.value)}
                           placeholder={
                             settings?.google.clientConfigured
-                              ? "•••••••• (already saved)"
+                              ? "•••••••• (saved)"
                               : "GOCSPX-..."
                           }
-                          className="w-full rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-600 focus:border-sky-500 focus:outline-none"
+                          className="w-full rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-zinc-400"
                         />
                       </div>
                     </div>
                     <button
                       type="submit"
                       disabled={savingGoogle || !googleClientId || !googleClientSecret}
-                      className="rounded-lg bg-slate-800 px-3.5 py-2 text-xs font-medium text-slate-100 hover:bg-slate-700 disabled:opacity-40"
+                      className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
                     >
-                      {savingGoogle ? "Saving..." : "Save Client ID & Secret"}
+                      {savingGoogle ? "Saving..." : "Save credentials"}
                     </button>
                   </form>
                 )}
 
-                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-slate-800/80 pt-4">
+                <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-zinc-100 pt-3.5 dark:border-zinc-800">
                   <a
                     href={settings?.google.clientConfigured ? "/auth/google/start" : undefined}
                     onClick={(e) => {
@@ -390,20 +375,20 @@ export function SettingsModal({
                         onToast("Save your Google OAuth Client ID and Secret first", "error");
                       }
                     }}
-                    className={`inline-flex items-center gap-2 rounded-lg px-4 py-2 text-xs font-semibold transition ${
+                    className={`inline-flex items-center rounded-md px-3.5 py-1.5 text-xs font-medium transition ${
                       settings?.google.clientConfigured
-                        ? "bg-sky-500 text-slate-950 hover:bg-sky-400"
-                        : "cursor-not-allowed bg-slate-800 text-slate-500"
+                        ? "bg-zinc-900 text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                        : "cursor-not-allowed bg-zinc-200 text-zinc-500 dark:bg-zinc-800 dark:text-zinc-500"
                     }`}
                   >
-                    {settings?.google.connected ? "Reconnect Google" : "Sign in with Google"}
+                    {settings?.google.connected ? "Reconnect Google" : "Connect Google"}
                   </a>
                   {settings?.google.connected && (
                     <button
                       type="button"
                       onClick={handleDisconnectGoogle}
                       disabled={busyAction === "disconnect-google"}
-                      className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:border-rose-500/50 hover:text-rose-300"
+                      className="rounded-md border border-zinc-200 px-3 py-1.5 text-xs text-zinc-600 hover:border-rose-300 hover:text-rose-600 dark:border-zinc-700 dark:text-zinc-400 dark:hover:border-rose-800 dark:hover:text-rose-400"
                     >
                       Disconnect
                     </button>
@@ -411,39 +396,39 @@ export function SettingsModal({
                 </div>
               </div>
 
-              {/* Bing Webmaster Tools Card */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-5">
+              {/* Bing Webmaster Tools */}
+              <div className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div>
-                    <h3 className="text-sm font-semibold text-white">Bing Webmaster Tools</h3>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      Generate your key in Bing Webmaster → Settings → API Access → API Key.
+                    <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      Bing Webmaster Tools
+                    </h3>
+                    <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                      Settings → API Access → API Key in Bing Webmaster Tools.
                     </p>
                   </div>
                   {settings?.bing.configured ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-full bg-teal-500/15 px-2.5 py-1 text-xs font-medium text-teal-300 ring-1 ring-teal-500/30">
-                      <CheckCircle2 className="h-3.5 w-3.5" />
+                    <span className="inline-flex items-center gap-1.5 font-mono text-xs text-teal-700 dark:text-teal-400">
+                      <span className="h-1.5 w-1.5 rounded-full bg-teal-600 dark:bg-teal-400" />
                       {settings.bing.maskedKey}
                     </span>
                   ) : (
-                    <span className="rounded-full bg-slate-800 px-2.5 py-1 text-xs text-slate-400">
-                      Not connected
-                    </span>
+                    <span className="text-xs text-zinc-400 dark:text-zinc-500">Not connected</span>
                   )}
                 </div>
 
-                <form onSubmit={handleSaveBing} className="mt-4 flex flex-col gap-2 sm:flex-row">
+                <form onSubmit={handleSaveBing} className="mt-3.5 flex flex-col gap-2 sm:flex-row">
                   <input
                     type="password"
                     value={bingKey}
                     onChange={(e) => setBingKey(e.target.value)}
                     placeholder="Paste Bing Webmaster API Key..."
-                    className="flex-1 rounded-lg border border-slate-700 bg-slate-950 px-3 py-2 text-xs text-white placeholder-slate-600 focus:border-teal-500 focus:outline-none"
+                    className="flex-1 rounded-md border border-zinc-300 bg-white px-2.5 py-1.5 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-900 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-zinc-400"
                   />
                   <button
                     type="submit"
                     disabled={savingBing || !bingKey.trim()}
-                    className="rounded-lg bg-teal-500 px-4 py-2 text-xs font-semibold text-slate-950 hover:bg-teal-400 disabled:opacity-40"
+                    className="rounded-md bg-zinc-900 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                   >
                     {savingBing ? "Verifying..." : "Verify & Save"}
                   </button>
@@ -452,10 +437,10 @@ export function SettingsModal({
                       type="button"
                       onClick={handleDeleteBing}
                       disabled={busyAction === "delete-bing"}
-                      className="rounded-lg border border-slate-700 px-3 py-2 text-xs text-slate-300 hover:border-rose-500/50 hover:text-rose-300"
+                      className="rounded-md border border-zinc-200 px-2.5 py-1.5 text-zinc-500 hover:border-rose-300 hover:text-rose-600 dark:border-zinc-700 dark:text-zinc-400"
                       title="Remove API key"
                     >
-                      <Trash2 className="h-4 w-4" />
+                      <Trash2 className="h-3.5 w-3.5" />
                     </button>
                   )}
                 </form>
@@ -465,20 +450,20 @@ export function SettingsModal({
 
           {tab === "projects" && (
             <div className="space-y-3">
-              <p className="text-xs text-slate-400">
-                Properties from GSC and Bing are automatically merged by normalized domain. Rename
-                projects or hide ones you do not want on the dashboard.
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                Properties from GSC and Bing are merged automatically by domain. Click a name to
+                rename or toggle visibility on the dashboard.
               </p>
               {projects.length === 0 ? (
-                <div className="rounded-xl border border-dashed border-slate-800 p-8 text-center text-xs text-slate-500">
-                  No projects yet. Connect GSC/Bing and run a sync, or load demo data to preview.
+                <div className="rounded-lg border border-dashed border-zinc-200 p-8 text-center text-xs text-zinc-400 dark:border-zinc-800 dark:text-zinc-500">
+                  No projects synced yet.
                 </div>
               ) : (
-                <div className="space-y-2">
+                <div className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 dark:divide-zinc-800/80 dark:border-zinc-800">
                   {projects.map((p) => (
                     <div
                       key={p.id}
-                      className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-800 bg-slate-900/50 px-4 py-3"
+                      className="flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5"
                     >
                       <div className="min-w-0 flex-1">
                         <div className="flex items-center gap-2">
@@ -490,41 +475,33 @@ export function SettingsModal({
                             }
                             onBlur={() => handleSaveProjectName(p)}
                             onKeyDown={(e) => {
-                              if (e.key === "Enter") {
-                                e.currentTarget.blur();
-                              }
+                              if (e.key === "Enter") e.currentTarget.blur();
                             }}
-                            className="w-44 rounded-md border border-transparent bg-transparent px-1.5 py-0.5 text-sm font-medium text-white hover:border-slate-700 focus:border-sky-500 focus:bg-slate-950 focus:outline-none"
+                            className="w-48 rounded border border-transparent bg-transparent px-1 py-0.5 text-sm font-medium text-zinc-900 hover:border-zinc-200 focus:border-zinc-400 focus:bg-white focus:outline-none dark:text-zinc-100 dark:hover:border-zinc-700 dark:focus:bg-zinc-950"
                           />
                           {p.is_demo === 1 && (
-                            <span className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">
+                            <span className="rounded bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] text-zinc-500 dark:bg-zinc-800 dark:text-zinc-400">
                               DEMO
                             </span>
                           )}
                         </div>
-                        <div className="mt-0.5 pl-1.5 text-[11px] text-slate-400">
-                          {p.domain} ·{" "}
-                          <span className={p.gsc_site_url ? "text-sky-400" : "text-slate-600"}>
-                            GSC {p.gsc_site_url ? "✓" : "—"}
-                          </span>{" "}
-                          ·{" "}
-                          <span className={p.bing_site_url ? "text-teal-400" : "text-slate-600"}>
-                            Bing {p.bing_site_url ? "✓" : "—"}
-                          </span>
+                        <div className="pl-1 text-[11px] text-zinc-500 dark:text-zinc-400">
+                          {p.domain} · GSC {p.gsc_site_url ? "✓" : "—"} · Bing{" "}
+                          {p.bing_site_url ? "✓" : "—"}
                         </div>
                       </div>
                       <button
                         type="button"
                         onClick={() => handleToggleProject(p)}
-                        className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                        className={`inline-flex items-center gap-1.5 rounded-md border px-2.5 py-1 text-xs font-medium transition ${
                           p.is_active === 1
-                            ? "bg-slate-800 text-slate-200 hover:bg-slate-700"
-                            : "bg-slate-900 text-slate-500 ring-1 ring-slate-800 hover:text-slate-300"
+                            ? "border-zinc-200 bg-white text-zinc-800 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200"
+                            : "border-zinc-200/70 bg-zinc-50 text-zinc-400 hover:text-zinc-700 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-500"
                         }`}
                       >
                         {p.is_active === 1 ? (
                           <>
-                            <Eye className="h-3.5 w-3.5 text-emerald-400" />
+                            <Eye className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                             Visible
                           </>
                         ) : (
@@ -542,87 +519,79 @@ export function SettingsModal({
           )}
 
           {tab === "sync" && (
-            <div className="space-y-5">
-              {/* Manual & Auto sync */}
-              <div className="rounded-xl border border-slate-800 bg-slate-900/50 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="text-sm font-semibold text-white">Cloudflare Cron Auto-Sync</h3>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      Configured in <code>wrangler.jsonc</code>: runs daily at 06:00 UTC (refreshes
-                      the last 14 days).
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleSync(30)}
-                      disabled={Boolean(busyAction)}
-                      className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 hover:bg-sky-400 disabled:opacity-40"
-                    >
-                      <RefreshCw
-                        className={`h-3.5 w-3.5 ${busyAction === "sync-30" ? "animate-spin" : ""}`}
-                      />
-                      Sync (30d)
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleSync(95)}
-                      disabled={Boolean(busyAction)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-700 px-3 py-2 text-xs font-medium text-slate-200 hover:bg-slate-800 disabled:opacity-40"
-                    >
-                      <Database className="h-3.5 w-3.5" />
-                      Backfill (95d)
-                    </button>
-                  </div>
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+                <div>
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    Scheduled Sync
+                  </h3>
+                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    Cloudflare Cron runs daily at 06:00 UTC (last 14 days).
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => handleSync(30)}
+                    disabled={Boolean(busyAction)}
+                    className="inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${busyAction === "sync-30" ? "animate-spin" : ""}`}
+                    />
+                    Sync 30d
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleSync(95)}
+                    disabled={Boolean(busyAction)}
+                    className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                  >
+                    <Database className="h-3.5 w-3.5" />
+                    Backfill 95d
+                  </button>
                 </div>
               </div>
 
-              {/* Demo mode */}
-              <div className="rounded-xl border border-amber-500/20 bg-amber-950/15 p-4">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h3 className="flex items-center gap-1.5 text-sm font-semibold text-amber-200">
-                      <Sparkles className="h-4 w-4 text-amber-400" />
-                      Demo Mode (8 Projects)
-                    </h3>
-                    <p className="mt-0.5 text-xs text-slate-400">
-                      Seeds D1 with realistic 180-day GSC and Bing data to explore the dashboard
-                      before connecting real keys.
-                    </p>
-                  </div>
-                  <div className="flex gap-2">
-                    <button
-                      type="button"
-                      onClick={handleSeedDemo}
-                      disabled={Boolean(busyAction)}
-                      className="rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-slate-950 hover:bg-amber-300 disabled:opacity-40"
-                    >
-                      Load Demo
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleClearDemo}
-                      disabled={Boolean(busyAction)}
-                      className="rounded-lg border border-slate-700 px-3 py-1.5 text-xs text-slate-300 hover:border-rose-500/50 hover:text-rose-300 disabled:opacity-40"
-                    >
-                      Clear Demo
-                    </button>
-                  </div>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
+                <div>
+                  <h3 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                    Demo Dataset
+                  </h3>
+                  <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
+                    Seed 8 sample projects (180 days of GSC + Bing data) for testing.
+                  </p>
+                </div>
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={handleSeedDemo}
+                    disabled={Boolean(busyAction)}
+                    className="rounded-md border border-zinc-300 bg-white px-3 py-1.5 text-xs font-medium text-zinc-800 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
+                  >
+                    Load Demo
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleClearDemo}
+                    disabled={Boolean(busyAction)}
+                    className="rounded-md border border-zinc-200 px-3 py-1.5 text-xs text-zinc-500 hover:border-rose-300 hover:text-rose-600 disabled:opacity-40 dark:border-zinc-800 dark:text-zinc-400"
+                  >
+                    Clear Demo
+                  </button>
                 </div>
               </div>
 
-              {/* Sync history */}
               <div>
-                <h4 className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-400">
+                <h4 className="mb-2 text-xs font-medium text-zinc-500 dark:text-zinc-400">
                   Recent Sync Runs
                 </h4>
                 {!settings?.syncLogs || settings.syncLogs.length === 0 ? (
-                  <p className="text-xs text-slate-500">No sync history yet.</p>
+                  <p className="text-xs text-zinc-400 dark:text-zinc-500">No sync history yet.</p>
                 ) : (
-                  <div className="overflow-hidden rounded-xl border border-slate-800">
+                  <div className="overflow-hidden rounded-lg border border-zinc-200 dark:border-zinc-800">
                     <table className="w-full text-left text-xs">
-                      <thead className="bg-slate-900/90 text-slate-400">
+                      <thead className="border-b border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/60 dark:text-zinc-400">
                         <tr>
                           <th className="px-3 py-2 font-medium">When</th>
                           <th className="px-3 py-2 font-medium">Trigger</th>
@@ -631,31 +600,33 @@ export function SettingsModal({
                           <th className="px-3 py-2 text-right font-medium">Rows</th>
                         </tr>
                       </thead>
-                      <tbody className="divide-y divide-slate-800/80">
+                      <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                         {settings.syncLogs.map((log) => (
-                          <tr key={log.id} className="bg-slate-950/60">
-                            <td className="px-3 py-2 text-slate-300">
+                          <tr key={log.id}>
+                            <td className="px-3 py-2 text-zinc-700 dark:text-zinc-300">
                               {formatRelativeTime(log.finished_at ?? log.started_at)}
                             </td>
-                            <td className="px-3 py-2 text-slate-400">{log.trigger_type}</td>
+                            <td className="px-3 py-2 text-zinc-500 dark:text-zinc-400">
+                              {log.trigger_type}
+                            </td>
                             <td className="px-3 py-2">
                               <span
                                 title={log.error_message ?? undefined}
-                                className={`rounded-full px-2 py-0.5 text-[10px] font-medium ${
+                                className={`font-medium ${
                                   log.status === "success"
-                                    ? "bg-emerald-500/15 text-emerald-300"
+                                    ? "text-emerald-700 dark:text-emerald-400"
                                     : log.status === "partial"
-                                      ? "bg-amber-500/15 text-amber-300"
-                                      : "bg-rose-500/15 text-rose-300"
+                                      ? "text-amber-600 dark:text-amber-400"
+                                      : "text-rose-600 dark:text-rose-400"
                                 }`}
                               >
                                 {log.status}
                               </span>
                             </td>
-                            <td className="px-3 py-2 tabular-nums text-slate-300">
+                            <td className="px-3 py-2 tabular-nums text-zinc-700 dark:text-zinc-300">
                               {log.gsc_sites_synced} / {log.bing_sites_synced}
                             </td>
-                            <td className="px-3 py-2 text-right tabular-nums text-slate-300">
+                            <td className="px-3 py-2 text-right tabular-nums text-zinc-700 dark:text-zinc-300">
                               {log.rows_upserted}
                             </td>
                           </tr>

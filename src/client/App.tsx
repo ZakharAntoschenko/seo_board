@@ -1,19 +1,17 @@
 import {
-  Activity,
   ArrowUpDown,
-  BarChart3,
   LayoutGrid,
-  Lock,
   LogOut,
+  Moon,
   RefreshCw,
   Search,
   Settings,
-  Sparkles,
+  Sun,
   Table2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { PortfolioChart } from "./components/PortfolioChart";
-import { DeltaBadge, ProjectCard } from "./components/ProjectCard";
+import { DeltaBadge, ProjectCard, SiteFavicon } from "./components/ProjectCard";
 import { ProjectDrawer } from "./components/ProjectDrawer";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sparkline } from "./components/Sparkline";
@@ -35,6 +33,19 @@ import type {
 type SortKey = "clicks" | "impressions" | "growth" | "position" | "name";
 
 export function App() {
+  const [isDark, setIsDark] = useState<boolean>(() =>
+    document.documentElement.classList.contains("dark")
+  );
+
+  const toggleTheme = () => {
+    setIsDark((prev) => {
+      const next = !prev;
+      document.documentElement.classList.toggle("dark", next);
+      localStorage.setItem("seoboard_theme", next ? "dark" : "light");
+      return next;
+    });
+  };
+
   const [authState, setAuthState] = useState<{
     checked: boolean;
     authRequired: boolean;
@@ -88,12 +99,12 @@ export function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("google_connected") === "1") {
-      showToast("Google Search Console connected! Syncing your sites...");
+      showToast("Google Search Console connected. Syncing your sites...");
       setBackgroundSyncPolls(8);
       window.history.replaceState({}, "", "/");
     } else if (params.get("oauth_warning") === "missing_gsc_scope") {
       showToast(
-        "Signed in! To sync GSC data, open Settings → Sign in with Google and check the Search Console permission box.",
+        "Signed in! To sync GSC data, open Settings → Connect Google and check the Search Console permission box.",
         "error"
       );
       window.history.replaceState({}, "", "/");
@@ -101,7 +112,7 @@ export function App() {
       const code = params.get("oauth_error");
       if (code === "missing_gsc_scope") {
         showToast(
-          "Search Console permission was not checked on the Google consent screen. Please reconnect and tick the Search Console box.",
+          "Search Console permission was not checked on the Google consent screen. Please reconnect and tick the checkbox.",
           "error"
         );
       } else {
@@ -152,7 +163,12 @@ export function App() {
         fetch("/api/settings"),
       ]);
       if (overviewRes.status === 401 || settingsRes.status === 401) {
-        setAuthState((prev) => ({ ...prev, checked: true, authRequired: true, authenticated: false }));
+        setAuthState((prev) => ({
+          ...prev,
+          checked: true,
+          authRequired: true,
+          authenticated: false,
+        }));
         return;
       }
       const [overviewData, settingsData] = (await Promise.all([
@@ -243,7 +259,7 @@ export function App() {
         showToast(data.errors?.[0] || "Failed to sync data", "error");
       } else {
         showToast(
-          `Synced: Google (${data.gscSitesSynced ?? 0}), Bing (${data.bingSitesSynced ?? 0})`
+          `Synced Google (${data.gscSitesSynced ?? 0}), Bing (${data.bingSitesSynced ?? 0})`
         );
       }
     } catch {
@@ -258,7 +274,7 @@ export function App() {
     try {
       await fetch("/api/demo/seed", { method: "POST" });
       await loadData();
-      showToast("Loaded 8 demo projects (GSC + Bing)");
+      showToast("Loaded 8 demo projects");
     } finally {
       setSyncing(false);
     }
@@ -292,7 +308,7 @@ export function App() {
 
   if (!authState.checked) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 text-slate-400">
+      <div className="flex min-h-screen items-center justify-center text-xs text-zinc-400">
         Loading...
       </div>
     );
@@ -300,34 +316,41 @@ export function App() {
 
   if (authState.authRequired && !authState.authenticated) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-slate-950 px-4">
-        <div className="w-full max-w-md rounded-2xl border border-slate-800 bg-slate-900/75 p-7 shadow-2xl">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-sky-500/15 text-sky-400 ring-1 ring-sky-500/30">
-              <Lock className="h-5 w-5" />
-            </div>
+      <div className="flex min-h-screen items-center justify-center px-4">
+        <div className="w-full max-w-sm rounded-xl border border-zinc-200 bg-white p-6 shadow-xs dark:border-zinc-800 dark:bg-[#111113]">
+          <div className="flex items-center justify-between">
             <div>
-              <h1 className="text-base font-semibold text-white">SEO Board</h1>
-              <p className="text-xs text-slate-400">
+              <h1 className="text-base font-semibold tracking-tight text-zinc-950 dark:text-white">
+                SEO Board
+              </h1>
+              <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
                 {authState.googleSsoEnabled
                   ? "Restricted to authorized Google accounts"
-                  : "Sign in to protected dashboard"}
+                  : "Sign in to continue"}
               </p>
             </div>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700 dark:hover:bg-zinc-800 dark:hover:text-zinc-200"
+              aria-label="Toggle theme"
+            >
+              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
           </div>
 
           {loginError && (
-            <div className="mt-5 rounded-xl border border-rose-500/30 bg-rose-950/40 px-3.5 py-2.5 text-xs text-rose-200">
+            <div className="mt-4 rounded-md border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-700 dark:border-rose-900/60 dark:bg-rose-950/40 dark:text-rose-300">
               {loginError}
             </div>
           )}
 
           {authState.googleSsoEnabled && (
-            <div className="mt-6">
+            <div className="mt-5">
               {authState.googleClientConfigured ? (
                 <a
                   href="/auth/login/google"
-                  className="flex w-full items-center justify-center gap-2.5 rounded-xl bg-white px-4 py-2.5 text-sm font-semibold text-slate-900 shadow-sm transition hover:bg-slate-100"
+                  className="flex w-full items-center justify-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-4 py-2 text-sm font-medium text-zinc-900 shadow-2xs transition hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-white dark:hover:bg-zinc-800"
                 >
                   <svg className="h-4 w-4" viewBox="0 0 24 24" aria-hidden="true">
                     <path
@@ -350,16 +373,15 @@ export function App() {
                   Continue with Google
                 </a>
               ) : (
-                <div className="rounded-xl border border-amber-500/25 bg-amber-950/20 p-4 text-xs text-amber-100">
-                  <p className="font-semibold text-amber-200">
-                    Complete Google OAuth setup to sign in
+                <div className="rounded-lg border border-zinc-200 bg-zinc-50 p-3.5 text-xs text-zinc-600 dark:border-zinc-800 dark:bg-zinc-950 dark:text-zinc-400">
+                  <p className="font-medium text-zinc-900 dark:text-zinc-100">
+                    Google OAuth secrets not configured
                   </p>
-                  <p className="mt-1.5 text-slate-300">
-                    Set <code className="text-sky-300">GOOGLE_CLIENT_ID</code> and{" "}
-                    <code className="text-sky-300">GOOGLE_CLIENT_SECRET</code> via Wrangler
-                    secrets, and add this Redirect URI in Google Cloud Console:
+                  <p className="mt-1">
+                    Set <code className="font-mono">GOOGLE_CLIENT_ID</code> and{" "}
+                    <code className="font-mono">GOOGLE_CLIENT_SECRET</code> via Wrangler secrets.
                   </p>
-                  <code className="mt-2 block break-all rounded-lg bg-slate-950/80 px-2.5 py-2 text-[11px] text-sky-300">
+                  <code className="mt-2 block break-all rounded border border-zinc-200 bg-white px-2 py-1.5 font-mono text-[11px] text-zinc-800 dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-200">
                     {authState.redirectUri || `${window.location.origin}/auth/google/callback`}
                   </code>
                 </div>
@@ -368,26 +390,28 @@ export function App() {
           )}
 
           {authState.passwordRequired && (
-            <form onSubmit={handleLogin} className="mt-5">
+            <form onSubmit={handleLogin} className="mt-4">
               {authState.googleSsoEnabled && (
-                <div className="mb-4 flex items-center gap-3 text-[11px] text-slate-500">
-                  <div className="h-px flex-1 bg-slate-800" />
-                  <span>or password</span>
-                  <div className="h-px flex-1 bg-slate-800" />
+                <div className="mb-3 flex items-center gap-2 text-[11px] text-zinc-400">
+                  <div className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
+                  <span>or</span>
+                  <div className="h-px flex-1 bg-zinc-200 dark:bg-zinc-800" />
                 </div>
               )}
-              <label className="mb-1.5 block text-xs font-medium text-slate-300">Password</label>
+              <label className="mb-1 block text-xs font-medium text-zinc-700 dark:text-zinc-300">
+                Password
+              </label>
               <input
                 type="password"
                 value={passwordInput}
                 onChange={(e) => setPasswordInput(e.target.value)}
                 autoFocus={!authState.googleSsoEnabled}
-                className="w-full rounded-xl border border-slate-700 bg-slate-950 px-3.5 py-2.5 text-sm text-white focus:border-sky-500 focus:outline-none"
+                className="w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:border-zinc-900 focus:outline-none dark:border-zinc-700 dark:bg-zinc-950 dark:text-white dark:focus:border-zinc-400"
                 placeholder="••••••••"
               />
               <button
                 type="submit"
-                className="mt-4 w-full rounded-xl bg-sky-500 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400"
+                className="mt-3 w-full rounded-lg bg-zinc-900 py-2 text-sm font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
               >
                 Sign in
               </button>
@@ -407,57 +431,47 @@ export function App() {
   const bingSharePct = totalPortfolioSplit > 0 ? 100 - gscSharePct : 0;
 
   return (
-    <div className="min-h-screen bg-slate-950 text-slate-100">
+    <div className="min-h-screen">
       {/* Top Navbar */}
-      <header className="sticky top-0 z-30 border-b border-slate-800/80 bg-slate-950/85 backdrop-blur-md">
-        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+      <header className="sticky top-0 z-30 border-b border-zinc-200 bg-white/95 backdrop-blur-sm dark:border-zinc-800 dark:bg-[#09090B]/95">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-4 py-2.5 sm:px-6">
           <div className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-sky-500/25 to-teal-500/20 text-sky-300 ring-1 ring-sky-500/30">
-              <Activity className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h1 className="text-base font-bold tracking-tight text-white">SEO Board</h1>
-                {overview?.hasDemoData && (
-                  <span className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-semibold text-amber-300 ring-1 ring-amber-500/30">
-                    DEMO
-                  </span>
-                )}
-              </div>
-              <p className="text-[11px] text-slate-400">
-                {overview
-                  ? `${formatDateShort(overview.dateRange.startDate)} – ${formatDateShort(overview.dateRange.endDate)}`
-                  : "GSC + Bing Portfolio"}
-                {settings?.latestSync?.finished_at && (
-                  <span className="hidden sm:inline">
-                    {" "}
-                    · Synced {formatRelativeTime(settings.latestSync.finished_at)}
-                  </span>
-                )}
-              </p>
-            </div>
+            <span className="text-sm font-semibold tracking-tight text-zinc-950 dark:text-white">
+              SEO Board
+            </span>
+            {overview?.hasDemoData && (
+              <span className="rounded border border-zinc-200 bg-zinc-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+                DEMO
+              </span>
+            )}
+            <span className="hidden text-xs text-zinc-400 sm:inline dark:text-zinc-500">
+              {overview
+                ? `${formatDateShort(overview.dateRange.startDate)} – ${formatDateShort(overview.dateRange.endDate)}`
+                : ""}
+              {settings?.latestSync?.finished_at &&
+                ` · Synced ${formatRelativeTime(settings.latestSync.finished_at)}`}
+            </span>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            {/* Connection Status Pills */}
+            {/* Compact connection status */}
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="hidden items-center gap-2 rounded-xl border border-slate-800 bg-slate-900/70 px-3 py-1.5 text-xs text-slate-300 hover:border-slate-700 md:flex"
+              className="hidden items-center gap-2.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-600 hover:border-zinc-300 hover:text-zinc-900 md:flex dark:border-zinc-800 dark:bg-[#111113] dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-zinc-200"
             >
               <span className="flex items-center gap-1.5">
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    settings?.google.connected ? "bg-emerald-400" : "bg-slate-600"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    settings?.google.connected ? "bg-blue-600" : "bg-zinc-300 dark:bg-zinc-700"
                   }`}
                 />
                 GSC
               </span>
-              <span className="text-slate-700">|</span>
               <span className="flex items-center gap-1.5">
                 <span
-                  className={`h-2 w-2 rounded-full ${
-                    settings?.bing.configured ? "bg-teal-400" : "bg-slate-600"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    settings?.bing.configured ? "bg-teal-600" : "bg-zinc-300 dark:bg-zinc-700"
                   }`}
                 />
                 Bing
@@ -465,14 +479,16 @@ export function App() {
             </button>
 
             {/* Period selector */}
-            <div className="inline-flex rounded-xl bg-slate-900 p-0.5 text-xs ring-1 ring-slate-800">
+            <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
               {([7, 28, 90] as const).map((d) => (
                 <button
                   key={d}
                   type="button"
                   onClick={() => setDays(d)}
-                  className={`rounded-lg px-2.5 py-1.5 font-medium transition ${
-                    days === d ? "bg-slate-800 text-white" : "text-slate-400 hover:text-slate-200"
+                  className={`rounded px-2 py-1 font-medium transition ${
+                    days === d
+                      ? "bg-white text-zinc-950 shadow-2xs dark:bg-zinc-800 dark:text-white"
+                      : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                   }`}
                 >
                   {d}d
@@ -481,7 +497,7 @@ export function App() {
             </div>
 
             {/* Source filter */}
-            <div className="inline-flex rounded-xl bg-slate-900 p-0.5 text-xs ring-1 ring-slate-800">
+            <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
               {(
                 [
                   ["all", "All"],
@@ -493,8 +509,10 @@ export function App() {
                   key={s}
                   type="button"
                   onClick={() => setSource(s)}
-                  className={`rounded-lg px-2.5 py-1.5 font-medium transition ${
-                    source === s ? "bg-slate-800 text-white" : "text-slate-400 hover:text-slate-200"
+                  className={`rounded px-2 py-1 font-medium transition ${
+                    source === s
+                      ? "bg-white text-zinc-950 shadow-2xs dark:bg-zinc-800 dark:text-white"
+                      : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                   }`}
                 >
                   {label}
@@ -506,7 +524,7 @@ export function App() {
               type="button"
               onClick={handleQuickSync}
               disabled={syncing}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-sky-500 px-3 py-2 text-xs font-semibold text-slate-950 transition hover:bg-sky-400 disabled:opacity-50"
+              className="inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-zinc-800 disabled:opacity-50 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${syncing ? "animate-spin" : ""}`} />
               <span className="hidden sm:inline">Sync</span>
@@ -515,18 +533,28 @@ export function App() {
             <button
               type="button"
               onClick={() => setSettingsOpen(true)}
-              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-3 py-2 text-xs font-medium text-slate-200 hover:border-slate-700 hover:bg-slate-800"
-              title="API keys and project settings"
+              className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs font-medium text-zinc-700 hover:border-zinc-300 hover:text-zinc-950 dark:border-zinc-800 dark:bg-[#111113] dark:text-zinc-300 dark:hover:border-zinc-700 dark:hover:text-white"
+              title="Settings"
             >
               <Settings className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Settings</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={toggleTheme}
+              className="rounded-md border border-zinc-200 bg-white p-1.5 text-zinc-500 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-[#111113] dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-white"
+              title={isDark ? "Switch to light mode" : "Switch to dark mode"}
+              aria-label="Toggle theme"
+            >
+              {isDark ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
             </button>
 
             {authState.authRequired && (
               <button
                 type="button"
                 onClick={handleLogout}
-                className="rounded-xl border border-slate-800 bg-slate-900 p-2 text-slate-400 hover:text-white"
+                className="rounded-md border border-zinc-200 bg-white p-1.5 text-zinc-500 hover:border-zinc-300 hover:text-zinc-900 dark:border-zinc-800 dark:bg-[#111113] dark:text-zinc-400 dark:hover:border-zinc-700 dark:hover:text-white"
                 title={authState.userEmail ? `Sign out (${authState.userEmail})` : "Sign out"}
               >
                 <LogOut className="h-3.5 w-3.5" />
@@ -539,238 +567,240 @@ export function App() {
       {/* Main Content */}
       <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6">
         {loading && !overview ? (
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-            {Array.from({ length: 8 }).map((_, i) => (
-              <div
-                key={i}
-                className="h-52 animate-pulse rounded-2xl border border-slate-800/80 bg-slate-900/50"
-              />
-            ))}
+          <div className="space-y-5">
+            <div className="h-72 animate-pulse rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111113]" />
+            <div className="grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div
+                  key={i}
+                  className="h-44 animate-pulse rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111113]"
+                />
+              ))}
+            </div>
           </div>
         ) : overview && overview.projects.length === 0 ? (
           /* Empty Onboarding State */
-          <div className="mx-auto mt-10 max-w-2xl rounded-3xl border border-slate-800 bg-slate-900/50 p-8 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-sky-500/15 text-sky-300 ring-1 ring-sky-500/30">
-              <BarChart3 className="h-7 w-7" />
-            </div>
-            <h2 className="mt-5 text-xl font-bold text-white">
-              Connect Google Search Console &amp; Bing Webmaster Tools
+          <div className="mx-auto mt-12 max-w-lg rounded-xl border border-zinc-200 bg-white p-8 text-center dark:border-zinc-800 dark:bg-[#111113]">
+            <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
+              Connect Google Search Console &amp; Bing
             </h2>
-            <p className="mx-auto mt-2 max-w-md text-sm text-slate-400">
-              All of your verified sites are automatically discovered and merged by domain into one
-              clean portfolio view — clicks, impressions, CTR, positions, and daily cron sync.
+            <p className="mt-1.5 text-xs leading-relaxed text-zinc-500 dark:text-zinc-400">
+              Verified properties are discovered automatically and merged by domain into one
+              portfolio view with daily cron sync.
             </p>
-            <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2.5">
               <button
                 type="button"
                 onClick={() => setSettingsOpen(true)}
-                className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-slate-950 hover:bg-sky-400"
+                className="rounded-md bg-zinc-900 px-4 py-2 text-xs font-medium text-white hover:bg-zinc-800 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
               >
-                <Settings className="h-4 w-4" />
-                Connect GSC &amp; Bing
+                Open Settings
               </button>
               <button
                 type="button"
                 onClick={handleLoadDemo}
                 disabled={syncing}
-                className="inline-flex items-center gap-2 rounded-xl border border-slate-700 bg-slate-900 px-5 py-2.5 text-sm font-medium text-slate-200 hover:border-amber-500/40 hover:text-amber-200"
+                className="rounded-md border border-zinc-300 bg-white px-4 py-2 text-xs font-medium text-zinc-700 hover:bg-zinc-50 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-200 dark:hover:bg-zinc-800"
               >
-                <Sparkles className="h-4 w-4 text-amber-400" />
-                Try Demo (8 Projects)
+                Load 8 Demo Projects
               </button>
             </div>
           </div>
         ) : (
           <>
-            {/* Portfolio KPI Strip */}
+            {/* Unified KPI + Chart Panel (Plausible / Vercel style) */}
             {portfolio && (
-              <section className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-                <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-400">Total Clicks</span>
-                    <DeltaBadge value={portfolio.clicksDeltaPct} />
-                  </div>
-                  <div className="mt-2 text-3xl font-bold tracking-tight text-white tabular-nums">
-                    {formatCompact(portfolio.clicks)}
-                  </div>
-                  <div className="mt-3 flex items-center gap-2 text-[11px] text-slate-400 tabular-nums">
-                    <span className="text-sky-300">G: {gscSharePct}%</span>
-                    <div className="flex h-1.5 flex-1 overflow-hidden rounded-full bg-slate-800">
-                      <div className="bg-sky-400" style={{ width: `${gscSharePct}%` }} />
-                      <div className="bg-teal-400" style={{ width: `${bingSharePct}%` }} />
+              <section className="overflow-hidden rounded-lg border border-zinc-200 bg-white shadow-[0_1px_2px_rgba(0,0,0,0.02)] dark:border-zinc-800 dark:bg-[#111113]">
+                <div className="grid grid-cols-2 divide-y divide-zinc-200 border-b border-zinc-200 sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-zinc-800 dark:border-zinc-800">
+                  <button
+                    type="button"
+                    onClick={() => setChartMetric("clicks")}
+                    className={`relative p-4 text-left transition hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50 ${
+                      chartMetric === "clicks" ? "bg-zinc-50/70 dark:bg-zinc-900/40" : ""
+                    }`}
+                  >
+                    {chartMetric === "clicks" && (
+                      <span className="absolute inset-x-0 top-0 h-0.5 bg-zinc-900 dark:bg-white" />
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                        Total Clicks
+                      </span>
+                      <DeltaBadge value={portfolio.clicksDeltaPct} />
                     </div>
-                    <span className="text-teal-300">B: {bingSharePct}%</span>
+                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums dark:text-white">
+                      {formatCompact(portfolio.clicks)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+                      Google {gscSharePct}% · Bing {bingSharePct}%
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setChartMetric("impressions")}
+                    className={`relative p-4 text-left transition hover:bg-zinc-50/80 dark:hover:bg-zinc-900/50 ${
+                      chartMetric === "impressions" ? "bg-zinc-50/70 dark:bg-zinc-900/40" : ""
+                    }`}
+                  >
+                    {chartMetric === "impressions" && (
+                      <span className="absolute inset-x-0 top-0 h-0.5 bg-zinc-900 dark:bg-white" />
+                    )}
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                        Total Impressions
+                      </span>
+                      <DeltaBadge value={portfolio.impressionsDeltaPct} />
+                    </div>
+                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums dark:text-white">
+                      {formatCompact(portfolio.impressions)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+                      Prev: {formatCompact(portfolio.prevImpressions)}
+                    </div>
+                  </button>
+
+                  <div className="p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                        Average CTR
+                      </span>
+                      <DeltaBadge value={portfolio.ctrDeltaPp} suffix=" pp" />
+                    </div>
+                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums dark:text-white">
+                      {formatCtr(portfolio.ctr)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+                      Prev: {formatCtr(portfolio.prevCtr)}
+                    </div>
+                  </div>
+
+                  <div className="p-4">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
+                        Avg Position (GSC)
+                      </span>
+                      <DeltaBadge value={portfolio.positionDelta} suffix="" invertGood />
+                    </div>
+                    <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums dark:text-white">
+                      {formatPosition(portfolio.position)}
+                    </div>
+                    <div className="mt-1 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
+                      {overview?.projects.length ?? 0} active sites
+                    </div>
                   </div>
                 </div>
 
-                <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-400">Total Impressions</span>
-                    <DeltaBadge value={portfolio.impressionsDeltaPct} />
-                  </div>
-                  <div className="mt-2 text-3xl font-bold tracking-tight text-white tabular-nums">
-                    {formatCompact(portfolio.impressions)}
-                  </div>
-                  <div className="mt-3 text-[11px] text-slate-400 tabular-nums">
-                    Previous period: {formatCompact(portfolio.prevImpressions)}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-400">Average CTR</span>
-                    <DeltaBadge value={portfolio.ctrDeltaPp} suffix=" pp" />
-                  </div>
-                  <div className="mt-2 text-3xl font-bold tracking-tight text-white tabular-nums">
-                    {formatCtr(portfolio.ctr)}
-                  </div>
-                  <div className="mt-3 text-[11px] text-slate-400 tabular-nums">
-                    Previous period: {formatCtr(portfolio.prevCtr)}
-                  </div>
-                </div>
-
-                <div className="rounded-2xl border border-slate-800/90 bg-slate-900/60 p-5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-xs font-medium text-slate-400">
-                      Avg Position (GSC)
-                    </span>
-                    <DeltaBadge value={portfolio.positionDelta} suffix="" invertGood />
-                  </div>
-                  <div className="mt-2 text-3xl font-bold tracking-tight text-white tabular-nums">
-                    {formatPosition(portfolio.position)}
-                  </div>
-                  <div className="mt-3 text-[11px] text-slate-400">
-                    Active projects: {overview?.projects.length ?? 0}
-                  </div>
-                </div>
-              </section>
-            )}
-
-            {/* Combined Portfolio Trend Chart */}
-            {portfolio && (
-              <section className="mt-5 rounded-2xl border border-slate-800/90 bg-slate-900/50 p-5">
-                <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-semibold text-white">Portfolio Trend</h2>
-                    <div className="mt-1 flex items-center gap-4 text-xs text-slate-400">
+                {/* Chart area */}
+                <div className="p-4 sm:p-5">
+                  <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex items-center gap-4 text-xs text-zinc-500 dark:text-zinc-400">
                       {(source === "all" || source === "gsc") && (
-                        <span className="flex items-center gap-1.5">
-                          <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
-                          Google ({formatCompact(portfolio.gscClicks)} clicks)
+                        <span className="flex items-center gap-1.5 tabular-nums">
+                          <span className="h-2 w-2 rounded-full bg-blue-600" />
+                          Google ({formatCompact(
+                            chartMetric === "clicks"
+                              ? portfolio.gscClicks
+                              : portfolio.gscImpressions
+                          )})
                         </span>
                       )}
                       {(source === "all" || source === "bing") && (
-                        <span className="flex items-center gap-1.5">
-                          <span className="h-2.5 w-2.5 rounded-full bg-teal-400" />
-                          Bing ({formatCompact(portfolio.bingClicks)} clicks)
+                        <span className="flex items-center gap-1.5 tabular-nums">
+                          <span className="h-2 w-2 rounded-full bg-teal-600" />
+                          Bing ({formatCompact(
+                            chartMetric === "clicks"
+                              ? portfolio.bingClicks
+                              : portfolio.bingImpressions
+                          )})
                         </span>
                       )}
                     </div>
+                    <span className="text-[11px] text-zinc-400 dark:text-zinc-500">
+                      Showing daily {chartMetric}
+                    </span>
                   </div>
-                  <div className="inline-flex rounded-xl bg-slate-950 p-0.5 text-xs ring-1 ring-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => setChartMetric("clicks")}
-                      className={`rounded-lg px-3 py-1.5 font-medium transition ${
-                        chartMetric === "clicks"
-                          ? "bg-slate-800 text-white"
-                          : "text-slate-400 hover:text-slate-200"
-                      }`}
-                    >
-                      Clicks
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setChartMetric("impressions")}
-                      className={`rounded-lg px-3 py-1.5 font-medium transition ${
-                        chartMetric === "impressions"
-                          ? "bg-slate-800 text-white"
-                          : "text-slate-400 hover:text-slate-200"
-                      }`}
-                    >
-                      Impressions
-                    </button>
-                  </div>
+
+                  <PortfolioChart
+                    series={portfolio.dailySeries}
+                    source={source}
+                    metric={chartMetric}
+                    height={230}
+                  />
                 </div>
-                <PortfolioChart
-                  series={portfolio.dailySeries}
-                  source={source}
-                  metric={chartMetric}
-                  height={200}
-                />
               </section>
             )}
 
             {/* Projects toolbar */}
             <section className="mt-6 flex flex-wrap items-center justify-between gap-3">
-              <div className="flex items-center gap-2">
-                <h2 className="text-sm font-semibold text-white">Projects</h2>
-                <span className="rounded-full bg-slate-800 px-2 py-0.5 text-xs text-slate-400 tabular-nums">
+              <div className="flex items-baseline gap-2">
+                <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">Projects</h2>
+                <span className="text-xs text-zinc-400 tabular-nums dark:text-zinc-500">
                   {filteredProjects.length}
                 </span>
               </div>
 
               <div className="flex flex-wrap items-center gap-2">
                 <div className="relative">
-                  <Search className="pointer-events-none absolute left-3 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-slate-500" />
+                  <Search className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-zinc-400" />
                   <input
                     type="text"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Filter domain..."
-                    className="w-44 rounded-xl border border-slate-800 bg-slate-900 py-1.5 pl-8 pr-3 text-xs text-white placeholder-slate-500 focus:border-sky-500 focus:outline-none sm:w-52"
+                    className="w-44 rounded-md border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-400 focus:outline-none sm:w-52 dark:border-zinc-800 dark:bg-[#111113] dark:text-white dark:placeholder-zinc-500 dark:focus:border-zinc-600"
                   />
                 </div>
 
-                <div className="inline-flex items-center gap-1.5 rounded-xl border border-slate-800 bg-slate-900 px-2.5 py-1.5 text-xs text-slate-300">
-                  <ArrowUpDown className="h-3.5 w-3.5 text-slate-500" />
+                <div className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 bg-white px-2.5 py-1.5 text-xs text-zinc-700 dark:border-zinc-800 dark:bg-[#111113] dark:text-zinc-300">
+                  <ArrowUpDown className="h-3.5 w-3.5 text-zinc-400" />
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as SortKey)}
-                    className="bg-transparent text-xs text-slate-200 focus:outline-none"
+                    className="bg-transparent text-xs focus:outline-none"
                   >
-                    <option value="clicks" className="bg-slate-900">
+                    <option value="clicks" className="bg-white dark:bg-zinc-900">
                       Clicks ↓
                     </option>
-                    <option value="impressions" className="bg-slate-900">
+                    <option value="impressions" className="bg-white dark:bg-zinc-900">
                       Impressions ↓
                     </option>
-                    <option value="growth" className="bg-slate-900">
+                    <option value="growth" className="bg-white dark:bg-zinc-900">
                       Growth % ↓
                     </option>
-                    <option value="position" className="bg-slate-900">
+                    <option value="position" className="bg-white dark:bg-zinc-900">
                       Position ↑
                     </option>
-                    <option value="name" className="bg-slate-900">
+                    <option value="name" className="bg-white dark:bg-zinc-900">
                       Name A–Z
                     </option>
                   </select>
                 </div>
 
-                <div className="inline-flex rounded-xl bg-slate-900 p-0.5 ring-1 ring-slate-800">
+                <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 dark:border-zinc-800 dark:bg-zinc-900">
                   <button
                     type="button"
                     onClick={() => setViewMode("grid")}
-                    className={`rounded-lg p-1.5 ${
+                    className={`rounded p-1.5 ${
                       viewMode === "grid"
-                        ? "bg-slate-800 text-white"
-                        : "text-slate-400 hover:text-slate-200"
+                        ? "bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-white"
+                        : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                     }`}
                     title="Grid view"
                   >
-                    <LayoutGrid className="h-4 w-4" />
+                    <LayoutGrid className="h-3.5 w-3.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => setViewMode("table")}
-                    className={`rounded-lg p-1.5 ${
+                    className={`rounded p-1.5 ${
                       viewMode === "table"
-                        ? "bg-slate-800 text-white"
-                        : "text-slate-400 hover:text-slate-200"
+                        ? "bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-white"
+                        : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                     }`}
                     title="Table view"
                   >
-                    <Table2 className="h-4 w-4" />
+                    <Table2 className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
@@ -778,7 +808,7 @@ export function App() {
 
             {/* Projects Cards or Table */}
             {viewMode === "grid" ? (
-              <section className="mt-4 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
+              <section className="mt-3.5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {filteredProjects.map((project) => (
                   <ProjectCard
                     key={project.id}
@@ -788,21 +818,21 @@ export function App() {
                 ))}
               </section>
             ) : (
-              <section className="mt-4 overflow-x-auto rounded-2xl border border-slate-800/90 bg-slate-900/50">
+              <section className="mt-3.5 overflow-x-auto rounded-lg border border-zinc-200 bg-white dark:border-zinc-800 dark:bg-[#111113]">
                 <table className="w-full min-w-[760px] text-left text-xs">
-                  <thead className="border-b border-slate-800 bg-slate-900/90 text-slate-400">
+                  <thead className="border-b border-zinc-200 bg-zinc-50 text-zinc-500 dark:border-zinc-800 dark:bg-zinc-900/50 dark:text-zinc-400">
                     <tr>
-                      <th className="px-4 py-3 font-medium">Project</th>
-                      <th className="px-4 py-3 font-medium">Sources</th>
-                      <th className="px-4 py-3 text-right font-medium">Clicks</th>
-                      <th className="px-4 py-3 text-right font-medium">Delta</th>
-                      <th className="px-4 py-3 text-right font-medium">Impressions</th>
-                      <th className="px-4 py-3 text-right font-medium">CTR</th>
-                      <th className="px-4 py-3 text-right font-medium">Position</th>
-                      <th className="w-36 px-4 py-3 font-medium">Trend</th>
+                      <th className="px-4 py-2.5 font-medium">Project</th>
+                      <th className="px-4 py-2.5 font-medium">Sources</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Clicks</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Delta</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Impressions</th>
+                      <th className="px-4 py-2.5 text-right font-medium">CTR</th>
+                      <th className="px-4 py-2.5 text-right font-medium">Position</th>
+                      <th className="w-36 px-4 py-2.5 font-medium">Trend</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-slate-800/70">
+                  <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/80">
                     {filteredProjects.map((p) => {
                       const trend =
                         p.clicksDeltaPct === null || Math.abs(p.clicksDeltaPct) < 1
@@ -814,43 +844,52 @@ export function App() {
                         <tr
                           key={p.id}
                           onClick={() => setSelectedProject(p)}
-                          className="cursor-pointer transition hover:bg-slate-800/50"
+                          className="cursor-pointer transition hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
                         >
-                          <td className="px-4 py-3">
-                            <div className="font-semibold text-white">{p.displayName}</div>
-                            <div className="text-[11px] text-slate-400">{p.domain}</div>
+                          <td className="px-4 py-2.5">
+                            <div className="flex items-center gap-2.5">
+                              <SiteFavicon domain={p.domain} name={p.displayName} />
+                              <div>
+                                <div className="font-medium text-zinc-950 dark:text-white">
+                                  {p.displayName}
+                                </div>
+                                <div className="text-[11px] text-zinc-500 dark:text-zinc-400">
+                                  {p.domain}
+                                </div>
+                              </div>
+                            </div>
                           </td>
-                          <td className="px-4 py-3">
+                          <td className="px-4 py-2.5">
                             <div className="flex gap-1">
                               {p.gscSiteUrl && (
-                                <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-sky-300">
+                                <span className="rounded bg-blue-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-blue-700 dark:bg-blue-950/60 dark:text-blue-300">
                                   G
                                 </span>
                               )}
                               {p.bingSiteUrl && (
-                                <span className="rounded bg-teal-500/15 px-1.5 py-0.5 text-[10px] font-semibold text-teal-300">
+                                <span className="rounded bg-teal-50 px-1.5 py-0.5 font-mono text-[10px] font-medium text-teal-700 dark:bg-teal-950/60 dark:text-teal-300">
                                   B
                                 </span>
                               )}
                             </div>
                           </td>
-                          <td className="px-4 py-3 text-right font-semibold text-white tabular-nums">
+                          <td className="px-4 py-2.5 text-right font-semibold text-zinc-950 tabular-nums dark:text-white">
                             {formatNumber(p.clicks)}
                           </td>
-                          <td className="px-4 py-3 text-right">
+                          <td className="px-4 py-2.5 text-right">
                             <DeltaBadge value={p.clicksDeltaPct} />
                           </td>
-                          <td className="px-4 py-3 text-right text-slate-300 tabular-nums">
+                          <td className="px-4 py-2.5 text-right text-zinc-600 tabular-nums dark:text-zinc-300">
                             {formatCompact(p.impressions)}
                           </td>
-                          <td className="px-4 py-3 text-right text-slate-300 tabular-nums">
+                          <td className="px-4 py-2.5 text-right text-zinc-600 tabular-nums dark:text-zinc-300">
                             {formatCtr(p.ctr)}
                           </td>
-                          <td className="px-4 py-3 text-right text-slate-300 tabular-nums">
+                          <td className="px-4 py-2.5 text-right text-zinc-600 tabular-nums dark:text-zinc-300">
                             {formatPosition(p.position)}
                           </td>
                           <td className="px-4 py-2">
-                            <Sparkline data={p.sparkline} trend={trend} height={28} />
+                            <Sparkline data={p.sparkline} trend={trend} height={26} />
                           </td>
                         </tr>
                       );
@@ -875,11 +914,11 @@ export function App() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-xl border border-slate-700 bg-slate-900/95 px-4 py-3 text-xs font-medium text-slate-100 shadow-2xl backdrop-blur-md">
+        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-xs font-medium text-zinc-900 shadow-lg dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
           <div className="flex items-center gap-2">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${
-                toast.tone === "error" ? "bg-rose-400" : "bg-emerald-400"
+                toast.tone === "error" ? "bg-rose-500" : "bg-emerald-500"
               }`}
             />
             <span>{toast.message}</span>

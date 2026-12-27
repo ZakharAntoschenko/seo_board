@@ -7,7 +7,7 @@ interface SparklineProps {
   height?: number;
 }
 
-export function Sparkline({ data, trend = "neutral", height = 44 }: SparklineProps) {
+export function Sparkline({ data, trend = "neutral", height = 38 }: SparklineProps) {
   const gradientId = useId();
   const width = 220;
   const padY = 4;
@@ -15,7 +15,7 @@ export function Sparkline({ data, trend = "neutral", height = 44 }: SparklinePro
   if (data.length < 2) {
     return (
       <div
-        className="flex items-center justify-center rounded-md bg-slate-900/40 text-xs text-slate-600"
+        className="flex items-center justify-center rounded border border-dashed border-zinc-200 text-[11px] text-zinc-400 dark:border-zinc-800 dark:text-zinc-600"
         style={{ height }}
       >
         No data
@@ -41,10 +41,7 @@ export function Sparkline({ data, trend = "neutral", height = 44 }: SparklinePro
   const areaPath = `${linePath} L ${width} ${height} L 0 ${height} Z`;
 
   const strokeColor =
-    trend === "up" ? "#34d399" : trend === "down" ? "#fb7185" : "#38bdf8";
-
-  const last = coords[coords.length - 1];
-  const lastTopPct = (last.y / height) * 100;
+    trend === "up" ? "#059669" : trend === "down" ? "#e11d48" : "#2563eb";
 
   return (
     <div className="relative w-full" style={{ height }}>
@@ -56,7 +53,7 @@ export function Sparkline({ data, trend = "neutral", height = 44 }: SparklinePro
       >
         <defs>
           <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.12" />
             <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
           </linearGradient>
         </defs>
@@ -65,16 +62,12 @@ export function Sparkline({ data, trend = "neutral", height = 44 }: SparklinePro
           d={linePath}
           fill="none"
           stroke={strokeColor}
-          strokeWidth="2"
+          strokeWidth="1.6"
           strokeLinecap="round"
           strokeLinejoin="round"
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      <span
-        className="pointer-events-none absolute right-0 h-2 w-2 -translate-y-1/2 translate-x-1/2 rounded-full"
-        style={{ top: `${lastTopPct}%`, backgroundColor: strokeColor }}
-      />
     </div>
   );
 }

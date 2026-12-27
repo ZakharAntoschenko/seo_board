@@ -10,7 +10,7 @@ interface PortfolioChartProps {
 }
 
 /**
- * Computes a clean, human-friendly upper bound for the Y-axis divided into 4 equal steps.
+ * Computes a clean upper bound for the Y-axis divided into 4 equal steps.
  */
 function computeNiceMax(rawMax: number): number {
   if (rawMax <= 0) return 4;
@@ -31,7 +31,7 @@ function computeNiceMax(rawMax: number): number {
 
 /**
  * Builds a smooth SVG path using Fritsch-Carlson monotone cubic interpolation
- * so curves stay visually smooth without ever overshooting below zero.
+ * so curves stay smooth without ever overshooting below zero.
  */
 function buildMonotonePath(points: Array<{ x: number; y: number }>): string {
   const n = points.length;
@@ -61,7 +61,6 @@ function buildMonotonePath(points: Array<{ x: number; y: number }>): string {
     }
   }
 
-  // Enforce monotonicity
   for (let i = 0; i < n - 1; i += 1) {
     if (slopes[i] === 0) {
       tangents[i] = 0;
@@ -97,7 +96,7 @@ export function PortfolioChart({
   series,
   source,
   metric,
-  height = 220,
+  height = 230,
 }: PortfolioChartProps) {
   const gscGradId = useId();
   const bingGradId = useId();
@@ -123,10 +122,10 @@ export function PortfolioChart({
   const showGsc = source === "all" || source === "gsc";
   const showBing = source === "all" || source === "bing";
 
-  const padLeft = 48;
-  const padRight = 14;
-  const padTop = 14;
-  const padBottom = 28;
+  const padLeft = 44;
+  const padRight = 10;
+  const padTop = 12;
+  const padBottom = 26;
   const plotW = Math.max(40, width - padLeft - padRight);
   const plotH = Math.max(40, height - padTop - padBottom);
 
@@ -193,7 +192,7 @@ export function PortfolioChart({
     return (
       <div
         ref={containerRef}
-        className="flex items-center justify-center rounded-xl border border-slate-800/70 bg-slate-900/40 text-sm text-slate-500"
+        className="flex items-center justify-center rounded-md border border-dashed border-zinc-200 text-xs text-zinc-400 dark:border-zinc-800 dark:text-zinc-500"
         style={{ height }}
       >
         Not enough data to render chart
@@ -226,12 +225,12 @@ export function PortfolioChart({
       >
         <defs>
           <linearGradient id={gscGradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#38bdf8" stopOpacity="0.26" />
-            <stop offset="100%" stopColor="#38bdf8" stopOpacity="0.0" />
+            <stop offset="0%" stopColor="#2563eb" stopOpacity="0.12" />
+            <stop offset="100%" stopColor="#2563eb" stopOpacity="0.0" />
           </linearGradient>
           <linearGradient id={bingGradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2dd4bf" stopOpacity="0.24" />
-            <stop offset="100%" stopColor="#2dd4bf" stopOpacity="0.0" />
+            <stop offset="0%" stopColor="#0d9488" stopOpacity="0.12" />
+            <stop offset="100%" stopColor="#0d9488" stopOpacity="0.0" />
           </linearGradient>
         </defs>
 
@@ -245,14 +244,18 @@ export function PortfolioChart({
                 x2={padLeft + plotW}
                 y1={y}
                 y2={y}
-                stroke={t === 0 ? "#334155" : "#1e293b"}
-                strokeDasharray={t === 0 ? undefined : "3 4"}
+                className={
+                  t === 0
+                    ? "stroke-zinc-300 dark:stroke-zinc-700"
+                    : "stroke-zinc-200/80 dark:stroke-zinc-800/80"
+                }
+                strokeDasharray={t === 0 ? undefined : "2 3"}
               />
               <text
                 x={padLeft - 10}
                 y={y + 3.5}
                 textAnchor="end"
-                className="fill-slate-500 text-[11px] tabular-nums"
+                className="fill-zinc-400 text-[11px] tabular-nums dark:fill-zinc-500"
               >
                 {formatCompact(Math.round(chartData.maxY * t))}
               </text>
@@ -269,8 +272,8 @@ export function PortfolioChart({
           <path
             d={chartData.gscLine}
             fill="none"
-            stroke="#38bdf8"
-            strokeWidth="2.2"
+            stroke="#2563eb"
+            strokeWidth="1.8"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -279,8 +282,8 @@ export function PortfolioChart({
           <path
             d={chartData.bingLine}
             fill="none"
-            stroke="#2dd4bf"
-            strokeWidth="2"
+            stroke="#0d9488"
+            strokeWidth="1.7"
             strokeLinecap="round"
             strokeLinejoin="round"
           />
@@ -299,7 +302,7 @@ export function PortfolioChart({
                   ? "end"
                   : "middle"
             }
-            className="fill-slate-500 text-[11px]"
+            className="fill-zinc-400 text-[11px] dark:fill-zinc-500"
           >
             {formatDateShort(series[idx].date)}
           </text>
@@ -313,47 +316,29 @@ export function PortfolioChart({
               x2={hoverX}
               y1={padTop}
               y2={chartData.baselineY}
-              stroke="#64748b"
+              className="stroke-zinc-400 dark:stroke-zinc-600"
               strokeWidth="1"
-              strokeDasharray="3 3"
+              strokeDasharray="2 2"
             />
             {showGsc && (
-              <>
-                <circle
-                  cx={hoverX}
-                  cy={chartData.gscPts[hoverIdx].y}
-                  r="8"
-                  fill="#38bdf8"
-                  fillOpacity="0.18"
-                />
-                <circle
-                  cx={hoverX}
-                  cy={chartData.gscPts[hoverIdx].y}
-                  r="4"
-                  fill="#38bdf8"
-                  stroke="#0f172a"
-                  strokeWidth="2"
-                />
-              </>
+              <circle
+                cx={hoverX}
+                cy={chartData.gscPts[hoverIdx].y}
+                r="3.8"
+                fill="#2563eb"
+                className="stroke-white dark:stroke-zinc-950"
+                strokeWidth="2"
+              />
             )}
             {showBing && (
-              <>
-                <circle
-                  cx={hoverX}
-                  cy={chartData.bingPts[hoverIdx].y}
-                  r="8"
-                  fill="#2dd4bf"
-                  fillOpacity="0.18"
-                />
-                <circle
-                  cx={hoverX}
-                  cy={chartData.bingPts[hoverIdx].y}
-                  r="4"
-                  fill="#2dd4bf"
-                  stroke="#0f172a"
-                  strokeWidth="2"
-                />
-              </>
+              <circle
+                cx={hoverX}
+                cy={chartData.bingPts[hoverIdx].y}
+                r="3.8"
+                fill="#0d9488"
+                className="stroke-white dark:stroke-zinc-950"
+                strokeWidth="2"
+              />
             )}
           </g>
         )}
@@ -362,38 +347,42 @@ export function PortfolioChart({
       {/* Pixel-anchored floating tooltip */}
       {hoverIdx !== null && hovered && (
         <div
-          className="pointer-events-none absolute top-2 z-20 min-w-[148px] rounded-xl border border-slate-700/90 bg-slate-900/95 px-3 py-2 text-xs shadow-2xl backdrop-blur-md"
+          className="pointer-events-none absolute top-2 z-20 min-w-[152px] rounded-lg border border-zinc-200 bg-white/95 px-3 py-2 text-xs shadow-md backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/95"
           style={{
-            left: tooltipOnLeft ? Math.max(padLeft, hoverX - 166) : Math.min(width - 156, hoverX + 14),
+            left: tooltipOnLeft
+              ? Math.max(padLeft, hoverX - 170)
+              : Math.min(width - 160, hoverX + 14),
           }}
         >
-          <div className="mb-1.5 font-medium text-slate-200">{formatDateShort(hovered.date)}</div>
+          <div className="mb-1.5 font-medium text-zinc-900 dark:text-zinc-100">
+            {formatDateShort(hovered.date)}
+          </div>
           {showGsc && (
             <div className="flex items-center justify-between gap-4 tabular-nums">
-              <span className="flex items-center gap-1.5 text-slate-400">
-                <span className="h-2 w-2 rounded-full bg-sky-400" />
+              <span className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
+                <span className="h-2 w-2 rounded-full bg-blue-600" />
                 Google
               </span>
-              <span className="font-semibold text-slate-100">
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                 {formatNumber(chartData.getGsc(hovered))}
               </span>
             </div>
           )}
           {showBing && (
             <div className="mt-0.5 flex items-center justify-between gap-4 tabular-nums">
-              <span className="flex items-center gap-1.5 text-slate-400">
-                <span className="h-2 w-2 rounded-full bg-teal-400" />
+              <span className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
+                <span className="h-2 w-2 rounded-full bg-teal-600" />
                 Bing
               </span>
-              <span className="font-semibold text-slate-100">
+              <span className="font-semibold text-zinc-900 dark:text-zinc-100">
                 {formatNumber(chartData.getBing(hovered))}
               </span>
             </div>
           )}
           {source === "all" && (
-            <div className="mt-1.5 flex items-center justify-between gap-4 border-t border-slate-800 pt-1.5 tabular-nums">
-              <span className="text-slate-400">Total</span>
-              <span className="font-semibold text-white">
+            <div className="mt-1.5 flex items-center justify-between gap-4 border-t border-zinc-100 pt-1.5 tabular-nums dark:border-zinc-800">
+              <span className="text-zinc-500 dark:text-zinc-400">Total</span>
+              <span className="font-semibold text-zinc-950 dark:text-white">
                 {formatNumber(chartData.getGsc(hovered) + chartData.getBing(hovered))}
               </span>
             </div>

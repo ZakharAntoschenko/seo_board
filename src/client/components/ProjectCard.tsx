@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, Minus } from "lucide-react";
+import { useState } from "react";
 import { formatCompact, formatCtr, formatPosition } from "../lib/format";
 import type { ProjectOverview } from "../types";
 import { Sparkline } from "./Sparkline";
@@ -6,6 +6,30 @@ import { Sparkline } from "./Sparkline";
 interface ProjectCardProps {
   project: ProjectOverview;
   onSelect: (project: ProjectOverview) => void;
+}
+
+export function SiteFavicon({ domain, name }: { domain: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+
+  if (failed) {
+    return (
+      <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-100 text-[10px] font-semibold text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
+        {name.slice(0, 1).toUpperCase()}
+      </span>
+    );
+  }
+
+  return (
+    <img
+      src={`https://www.google.com/s2/favicons?domain=${encodeURIComponent(domain)}&sz=64`}
+      alt=""
+      width={18}
+      height={18}
+      loading="lazy"
+      onError={() => setFailed(true)}
+      className="h-[18px] w-[18px] shrink-0 rounded-sm object-contain"
+    />
+  );
 }
 
 export function DeltaBadge({
@@ -19,8 +43,7 @@ export function DeltaBadge({
 }) {
   if (value === null || Math.abs(value) < 0.05) {
     return (
-      <span className="inline-flex items-center gap-0.5 rounded-full bg-slate-800/80 px-2 py-0.5 text-[11px] font-medium text-slate-400 tabular-nums">
-        <Minus className="h-3 w-3" />
+      <span className="text-xs font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
         0{suffix}
       </span>
     );
@@ -31,17 +54,12 @@ export function DeltaBadge({
 
   return (
     <span
-      className={`inline-flex items-center gap-0.5 rounded-full px-2 py-0.5 text-[11px] font-medium tabular-nums ${
+      className={`text-xs font-medium tabular-nums ${
         isGood
-          ? "bg-emerald-500/15 text-emerald-300 ring-1 ring-inset ring-emerald-500/25"
-          : "bg-rose-500/15 text-rose-300 ring-1 ring-inset ring-rose-500/25"
+          ? "text-emerald-700 dark:text-emerald-400"
+          : "text-rose-600 dark:text-rose-400"
       }`}
     >
-      {isPositive ? (
-        <ArrowUpRight className="h-3 w-3" />
-      ) : (
-        <ArrowDownRight className="h-3 w-3" />
-      )}
       {isPositive ? "+" : ""}
       {value.toFixed(1)}
       {suffix}
@@ -66,39 +84,39 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
     <button
       type="button"
       onClick={() => onSelect(project)}
-      className="group flex flex-col rounded-2xl border border-slate-800/90 bg-slate-900/65 p-5 text-left transition-all duration-150 hover:border-sky-500/40 hover:bg-slate-900 hover:shadow-lg hover:shadow-sky-950/30 focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-400"
+      className="group flex flex-col rounded-lg border border-zinc-200 bg-white p-4 text-left shadow-[0_1px_2px_rgba(0,0,0,0.02)] transition-colors hover:border-zinc-300 hover:bg-zinc-50/40 focus:outline-none focus-visible:ring-2 focus-visible:ring-zinc-900 dark:border-zinc-800 dark:bg-[#111113] dark:hover:border-zinc-700 dark:hover:bg-zinc-900/60 dark:focus-visible:ring-zinc-100"
     >
       {/* Header */}
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-slate-800 text-xs font-bold text-sky-300 ring-1 ring-slate-700/80">
-              {project.displayName.slice(0, 2).toUpperCase()}
-            </span>
-            <h3 className="truncate text-sm font-semibold text-slate-100 group-hover:text-white">
+            <SiteFavicon domain={project.domain} name={project.displayName} />
+            <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               {project.displayName}
             </h3>
           </div>
-          <p className="mt-1 truncate pl-9 text-xs text-slate-400">{project.domain}</p>
+          <p className="mt-0.5 truncate pl-[26px] text-xs text-zinc-500 dark:text-zinc-400">
+            {project.domain}
+          </p>
         </div>
 
-        <div className="flex shrink-0 items-center gap-1">
+        <div className="flex shrink-0 items-center gap-1 pt-0.5">
           <span
             title={project.gscSiteUrl ? `GSC: ${project.gscSiteUrl}` : "GSC not connected"}
-            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
               project.gscSiteUrl
-                ? "bg-sky-500/15 text-sky-300 ring-1 ring-inset ring-sky-500/30"
-                : "bg-slate-800/60 text-slate-600"
+                ? "bg-blue-50 text-blue-700 dark:bg-blue-950/60 dark:text-blue-300"
+                : "bg-zinc-100 text-zinc-400 dark:bg-zinc-800/70 dark:text-zinc-600"
             }`}
           >
             G
           </span>
           <span
             title={project.bingSiteUrl ? `Bing: ${project.bingSiteUrl}` : "Bing not connected"}
-            className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold ${
+            className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-medium ${
               project.bingSiteUrl
-                ? "bg-teal-500/15 text-teal-300 ring-1 ring-inset ring-teal-500/30"
-                : "bg-slate-800/60 text-slate-600"
+                ? "bg-teal-50 text-teal-700 dark:bg-teal-950/60 dark:text-teal-300"
+                : "bg-zinc-100 text-zinc-400 dark:bg-zinc-800/70 dark:text-zinc-600"
             }`}
           >
             B
@@ -106,35 +124,35 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
         </div>
       </div>
 
-      {/* Hero clicks + delta */}
+      {/* Primary metric */}
       <div className="mt-4 flex items-baseline justify-between gap-2">
-        <div>
-          <div className="text-[11px] font-medium uppercase tracking-wider text-slate-500">
-            Clicks
-          </div>
-          <div className="mt-0.5 text-2xl font-bold tracking-tight text-white tabular-nums">
+        <div className="flex items-baseline gap-1.5">
+          <span className="text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums dark:text-white">
             {formatCompact(project.clicks)}
-          </div>
+          </span>
+          <span className="text-xs text-zinc-400 dark:text-zinc-500">clicks</span>
         </div>
         <DeltaBadge value={project.clicksDeltaPct} />
       </div>
 
-      {/* Mini sparkline */}
-      <div className="mt-3">
-        <Sparkline data={project.sparkline} trend={trend} height={44} />
+      {/* Sparkline */}
+      <div className="mt-2.5">
+        <Sparkline data={project.sparkline} trend={trend} height={36} />
       </div>
 
       {/* Secondary metrics */}
-      <div className="mt-4 grid grid-cols-3 gap-2 border-t border-slate-800/80 pt-3">
+      <div className="mt-3.5 grid grid-cols-3 gap-2 border-t border-zinc-100 pt-3 dark:border-zinc-800/80">
         <div>
-          <div className="text-[10px] uppercase tracking-wider text-slate-500">Impressions</div>
-          <div className="mt-0.5 text-xs font-semibold text-slate-200 tabular-nums">
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Impr.</div>
+          <div className="mt-0.5 text-xs font-medium text-zinc-900 tabular-nums dark:text-zinc-100">
             {formatCompact(project.impressions)}
           </div>
           {project.impressionsDeltaPct !== null && (
             <div
-              className={`text-[10px] tabular-nums ${
-                project.impressionsDeltaPct >= 0 ? "text-emerald-400" : "text-rose-400"
+              className={`text-[11px] tabular-nums ${
+                project.impressionsDeltaPct >= 0
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-rose-600 dark:text-rose-400"
               }`}
             >
               {project.impressionsDeltaPct >= 0 ? "+" : ""}
@@ -144,13 +162,15 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
         </div>
 
         <div>
-          <div className="text-[10px] uppercase tracking-wider text-slate-500">CTR</div>
-          <div className="mt-0.5 text-xs font-semibold text-slate-200 tabular-nums">
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400">CTR</div>
+          <div className="mt-0.5 text-xs font-medium text-zinc-900 tabular-nums dark:text-zinc-100">
             {formatCtr(project.ctr)}
           </div>
           <div
-            className={`text-[10px] tabular-nums ${
-              project.ctrDeltaPp >= 0 ? "text-emerald-400" : "text-rose-400"
+            className={`text-[11px] tabular-nums ${
+              project.ctrDeltaPp >= 0
+                ? "text-emerald-700 dark:text-emerald-400"
+                : "text-rose-600 dark:text-rose-400"
             }`}
           >
             {project.ctrDeltaPp >= 0 ? "+" : ""}
@@ -159,44 +179,36 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
         </div>
 
         <div>
-          <div className="text-[10px] uppercase tracking-wider text-slate-500">Position</div>
-          <div className="mt-0.5 text-xs font-semibold text-slate-200 tabular-nums">
+          <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Pos.</div>
+          <div className="mt-0.5 text-xs font-medium text-zinc-900 tabular-nums dark:text-zinc-100">
             {formatPosition(project.position)}
           </div>
           {project.positionDelta !== null ? (
             <div
-              className={`text-[10px] tabular-nums ${
-                project.positionDelta <= 0 ? "text-emerald-400" : "text-rose-400"
+              className={`text-[11px] tabular-nums ${
+                project.positionDelta <= 0
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-rose-600 dark:text-rose-400"
               }`}
             >
               {project.positionDelta > 0 ? "+" : ""}
               {project.positionDelta.toFixed(1)}
             </div>
           ) : (
-            <div className="text-[10px] text-slate-600">GSC</div>
+            <div className="text-[11px] text-zinc-400 dark:text-zinc-600">—</div>
           )}
         </div>
       </div>
 
-      {/* Google vs Bing share bar */}
-      <div className="mt-3 pt-1">
-        <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-slate-800">
-          {gscPct > 0 && (
-            <div className="bg-sky-400/90 transition-all" style={{ width: `${gscPct}%` }} />
-          )}
-          {bingPct > 0 && (
-            <div className="bg-teal-400/90 transition-all" style={{ width: `${bingPct}%` }} />
-          )}
+      {/* Subtle Google vs Bing proportion bar */}
+      <div className="mt-3">
+        <div className="flex h-1 w-full overflow-hidden rounded-full bg-zinc-100 dark:bg-zinc-800">
+          {gscPct > 0 && <div className="bg-blue-600" style={{ width: `${gscPct}%` }} />}
+          {bingPct > 0 && <div className="bg-teal-600" style={{ width: `${bingPct}%` }} />}
         </div>
-        <div className="mt-1.5 flex items-center justify-between text-[10px] text-slate-400 tabular-nums">
-          <span className="flex items-center gap-1">
-            <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-            Google {gscPct}%
-          </span>
-          <span className="flex items-center gap-1">
-            Bing {bingPct}%
-            <span className="h-1.5 w-1.5 rounded-full bg-teal-400" />
-          </span>
+        <div className="mt-1.5 flex items-center justify-between text-[11px] text-zinc-500 tabular-nums dark:text-zinc-400">
+          <span>G {gscPct}%</span>
+          <span>B {bingPct}%</span>
         </div>
       </div>
     </button>

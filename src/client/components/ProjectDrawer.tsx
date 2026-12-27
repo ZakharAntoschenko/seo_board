@@ -3,7 +3,7 @@ import { useState } from "react";
 import { formatCtr, formatNumber, formatPosition } from "../lib/format";
 import type { ProjectOverview } from "../types";
 import { PortfolioChart } from "./PortfolioChart";
-import { DeltaBadge } from "./ProjectCard";
+import { DeltaBadge, SiteFavicon } from "./ProjectCard";
 
 interface ProjectDrawerProps {
   project: ProjectOverview | null;
@@ -24,93 +24,98 @@ export function ProjectDrawer({ project, onClose }: ProjectDrawerProps) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-slate-950/75 backdrop-blur-sm"
+      className="fixed inset-0 z-50 flex justify-end bg-zinc-950/35 backdrop-blur-[2px] dark:bg-black/65"
       onClick={onClose}
     >
       <div
-        className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-slate-800 bg-slate-950 p-6 shadow-2xl"
+        className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-[#111113]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-start justify-between gap-4 border-b border-slate-800/90 pb-4">
-          <div>
-            <h2 className="text-lg font-semibold text-white">{project.displayName}</h2>
-            <p className="mt-0.5 text-sm text-slate-400">{project.domain}</p>
+        <div className="flex items-start justify-between gap-4 border-b border-zinc-200 pb-4 dark:border-zinc-800">
+          <div className="flex items-center gap-2.5">
+            <SiteFavicon domain={project.domain} name={project.displayName} />
+            <div>
+              <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
+                {project.displayName}
+              </h2>
+              <p className="text-xs text-zinc-500 dark:text-zinc-400">{project.domain}</p>
+            </div>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="rounded-lg p-2 text-slate-400 hover:bg-slate-800 hover:text-white"
+            className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white"
             aria-label="Close"
           >
-            <X className="h-5 w-5" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* Summary KPIs */}
-        <div className="mt-5 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-            <div className="text-[11px] text-slate-400">Clicks</div>
-            <div className="mt-1 text-lg font-bold text-white tabular-nums">
+        <div className="mt-5 grid grid-cols-2 divide-y divide-zinc-200 overflow-hidden rounded-lg border border-zinc-200 sm:grid-cols-4 sm:divide-x sm:divide-y-0 dark:divide-zinc-800 dark:border-zinc-800">
+          <div className="p-3.5">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Clicks</div>
+            <div className="mt-1 text-lg font-semibold text-zinc-950 tabular-nums dark:text-white">
               {formatNumber(project.clicks)}
             </div>
-            <div className="mt-1">
+            <div className="mt-0.5">
               <DeltaBadge value={project.clicksDeltaPct} />
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-            <div className="text-[11px] text-slate-400">Impressions</div>
-            <div className="mt-1 text-lg font-bold text-white tabular-nums">
+          <div className="p-3.5">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Impressions</div>
+            <div className="mt-1 text-lg font-semibold text-zinc-950 tabular-nums dark:text-white">
               {formatNumber(project.impressions)}
             </div>
-            <div className="mt-1">
+            <div className="mt-0.5">
               <DeltaBadge value={project.impressionsDeltaPct} />
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-            <div className="text-[11px] text-slate-400">CTR</div>
-            <div className="mt-1 text-lg font-bold text-white tabular-nums">
+          <div className="p-3.5">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">CTR</div>
+            <div className="mt-1 text-lg font-semibold text-zinc-950 tabular-nums dark:text-white">
               {formatCtr(project.ctr)}
             </div>
-            <div className="mt-1 text-[11px] text-slate-400 tabular-nums">
+            <div className="mt-0.5 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
               {project.ctrDeltaPp >= 0 ? "+" : ""}
               {project.ctrDeltaPp.toFixed(2)} pp
             </div>
           </div>
 
-          <div className="rounded-xl border border-slate-800 bg-slate-900/60 p-3">
-            <div className="text-[11px] text-slate-400">Avg Position (GSC)</div>
-            <div className="mt-1 text-lg font-bold text-white tabular-nums">
+          <div className="p-3.5">
+            <div className="text-[11px] text-zinc-500 dark:text-zinc-400">Avg Pos. (GSC)</div>
+            <div className="mt-1 text-lg font-semibold text-zinc-950 tabular-nums dark:text-white">
               {formatPosition(project.position)}
             </div>
-            <div className="mt-1">
+            <div className="mt-0.5">
               <DeltaBadge value={project.positionDelta} suffix="" invertGood />
             </div>
           </div>
         </div>
 
         {/* Daily chart */}
-        <div className="mt-6 rounded-2xl border border-slate-800/90 bg-slate-900/50 p-4">
+        <div className="mt-5 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
           <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-3 text-xs text-slate-400">
+            <div className="flex items-center gap-4 text-xs text-zinc-500 dark:text-zinc-400">
               <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-sky-400" />
+                <span className="h-2 w-2 rounded-full bg-blue-600" />
                 Google
               </span>
               <span className="flex items-center gap-1.5">
-                <span className="h-2.5 w-2.5 rounded-full bg-teal-400" />
+                <span className="h-2 w-2 rounded-full bg-teal-600" />
                 Bing
               </span>
             </div>
-            <div className="inline-flex rounded-lg bg-slate-950 p-0.5 text-xs ring-1 ring-slate-800">
+            <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
               <button
                 type="button"
                 onClick={() => setMetric("clicks")}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                className={`rounded px-2.5 py-1 font-medium transition ${
                   metric === "clicks"
-                    ? "bg-slate-800 text-white"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-white"
+                    : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                 }`}
               >
                 Clicks
@@ -118,10 +123,10 @@ export function ProjectDrawer({ project, onClose }: ProjectDrawerProps) {
               <button
                 type="button"
                 onClick={() => setMetric("impressions")}
-                className={`rounded-md px-2.5 py-1 font-medium transition ${
+                className={`rounded px-2.5 py-1 font-medium transition ${
                   metric === "impressions"
-                    ? "bg-slate-800 text-white"
-                    : "text-slate-400 hover:text-slate-200"
+                    ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-white"
+                    : "text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-zinc-200"
                 }`}
               >
                 Impressions
@@ -132,85 +137,91 @@ export function ProjectDrawer({ project, onClose }: ProjectDrawerProps) {
         </div>
 
         {/* Source breakdown */}
-        <div className="mt-6 grid grid-cols-1 gap-3 sm:grid-cols-2">
-          <div className="rounded-xl border border-sky-500/20 bg-sky-950/20 p-4">
+        <div className="mt-5 grid grid-cols-1 gap-3 sm:grid-cols-2">
+          <div className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-sky-300">Google Search Console</span>
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                <span className="h-2 w-2 rounded-full bg-blue-600" />
+                Google Search Console
+              </span>
               {gscExternalUrl && !project.isDemo && (
                 <a
                   href={gscExternalUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] text-sky-400 hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
                 >
                   Open <ExternalLink className="h-3 w-3" />
                 </a>
               )}
             </div>
-            <dl className="mt-3 space-y-1.5 text-xs tabular-nums">
+            <dl className="mt-3 space-y-2 text-xs tabular-nums">
               <div className="flex justify-between">
-                <dt className="text-slate-400">Clicks</dt>
-                <dd className="font-semibold text-white">
+                <dt className="text-zinc-500 dark:text-zinc-400">Clicks</dt>
+                <dd className="font-medium text-zinc-950 dark:text-white">
                   {formatNumber(project.breakdown.gsc.clicks)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">Impressions</dt>
-                <dd className="font-semibold text-slate-200">
+                <dt className="text-zinc-500 dark:text-zinc-400">Impressions</dt>
+                <dd className="font-medium text-zinc-700 dark:text-zinc-300">
                   {formatNumber(project.breakdown.gsc.impressions)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">CTR</dt>
-                <dd className="font-semibold text-slate-200">
+                <dt className="text-zinc-500 dark:text-zinc-400">CTR</dt>
+                <dd className="font-medium text-zinc-700 dark:text-zinc-300">
                   {formatCtr(project.breakdown.gsc.ctr)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">Avg Position</dt>
-                <dd className="font-semibold text-slate-200">
+                <dt className="text-zinc-500 dark:text-zinc-400">Avg Position</dt>
+                <dd className="font-medium text-zinc-700 dark:text-zinc-300">
                   {formatPosition(project.breakdown.gsc.position)}
                 </dd>
               </div>
             </dl>
           </div>
 
-          <div className="rounded-xl border border-teal-500/20 bg-teal-950/20 p-4">
+          <div className="rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
             <div className="flex items-center justify-between">
-              <span className="text-xs font-semibold text-teal-300">Bing Webmaster Tools</span>
+              <span className="flex items-center gap-1.5 text-xs font-semibold text-zinc-900 dark:text-zinc-100">
+                <span className="h-2 w-2 rounded-full bg-teal-600" />
+                Bing Webmaster Tools
+              </span>
               {bingExternalUrl && !project.isDemo && (
                 <a
                   href={bingExternalUrl}
                   target="_blank"
                   rel="noreferrer"
-                  className="inline-flex items-center gap-1 text-[11px] text-teal-400 hover:underline"
+                  className="inline-flex items-center gap-1 text-[11px] text-zinc-500 hover:text-zinc-900 dark:text-zinc-400 dark:hover:text-white"
                 >
                   Open <ExternalLink className="h-3 w-3" />
                 </a>
               )}
             </div>
-            <dl className="mt-3 space-y-1.5 text-xs tabular-nums">
+            <dl className="mt-3 space-y-2 text-xs tabular-nums">
               <div className="flex justify-between">
-                <dt className="text-slate-400">Clicks</dt>
-                <dd className="font-semibold text-white">
+                <dt className="text-zinc-500 dark:text-zinc-400">Clicks</dt>
+                <dd className="font-medium text-zinc-950 dark:text-white">
                   {formatNumber(project.breakdown.bing.clicks)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">Impressions</dt>
-                <dd className="font-semibold text-slate-200">
+                <dt className="text-zinc-500 dark:text-zinc-400">Impressions</dt>
+                <dd className="font-medium text-zinc-700 dark:text-zinc-300">
                   {formatNumber(project.breakdown.bing.impressions)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">CTR</dt>
-                <dd className="font-semibold text-slate-200">
+                <dt className="text-zinc-500 dark:text-zinc-400">CTR</dt>
+                <dd className="font-medium text-zinc-700 dark:text-zinc-300">
                   {formatCtr(project.breakdown.bing.ctr)}
                 </dd>
               </div>
               <div className="flex justify-between">
-                <dt className="text-slate-400">Daily Position</dt>
-                <dd className="text-slate-500">N/A in Bing API</dd>
+                <dt className="text-zinc-500 dark:text-zinc-400">Daily Position</dt>
+                <dd className="text-zinc-400 dark:text-zinc-500">N/A in Bing API</dd>
               </div>
             </dl>
           </div>
