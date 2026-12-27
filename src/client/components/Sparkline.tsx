@@ -44,32 +44,37 @@ export function Sparkline({ data, trend = "neutral", height = 44 }: SparklinePro
     trend === "up" ? "#34d399" : trend === "down" ? "#fb7185" : "#38bdf8";
 
   const last = coords[coords.length - 1];
+  const lastTopPct = (last.y / height) * 100;
 
   return (
-    <svg
-      viewBox={`0 0 ${width} ${height}`}
-      className="w-full overflow-visible"
-      style={{ height }}
-      preserveAspectRatio="none"
-      aria-hidden="true"
-    >
-      <defs>
-        <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
-          <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
-        </linearGradient>
-      </defs>
-      <path d={areaPath} fill={`url(#${gradientId})`} />
-      <path
-        d={linePath}
-        fill="none"
-        stroke={strokeColor}
-        strokeWidth="2"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
+    <div className="relative w-full" style={{ height }}>
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="block h-full w-full overflow-visible"
+        preserveAspectRatio="none"
+        aria-hidden="true"
+      >
+        <defs>
+          <linearGradient id={gradientId} x1="0" y1="0" x2="0" y2="1">
+            <stop offset="0%" stopColor={strokeColor} stopOpacity="0.28" />
+            <stop offset="100%" stopColor={strokeColor} stopOpacity="0.0" />
+          </linearGradient>
+        </defs>
+        <path d={areaPath} fill={`url(#${gradientId})`} />
+        <path
+          d={linePath}
+          fill="none"
+          stroke={strokeColor}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          vectorEffect="non-scaling-stroke"
+        />
+      </svg>
+      <span
+        className="pointer-events-none absolute right-0 h-2 w-2 -translate-y-1/2 translate-x-1/2 rounded-full"
+        style={{ top: `${lastTopPct}%`, backgroundColor: strokeColor }}
       />
-      <circle cx={last.x} cy={last.y} r="2.8" fill={strokeColor} />
-    </svg>
+    </div>
   );
 }
