@@ -9,6 +9,8 @@
 
 Stop tab-hopping between Google Search Console and Bing Webmaster Tools across a dozen domains. Connect both once and monitor every site on a single screen with automatic domain merging and daily cron sync.
 
+![SEO Board Dashboard Preview](docs/dashboard-preview.jpg)
+
 ---
 
 ## Features
