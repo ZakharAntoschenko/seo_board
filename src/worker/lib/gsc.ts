@@ -42,14 +42,25 @@ interface GoogleTokenResponse {
   access_token?: string;
   refresh_token?: string;
   expires_in?: number;
+  scope?: string;
   error?: string;
   error_description?: string;
+}
+
+export function hasSearchConsoleScope(scope?: string): boolean {
+  if (!scope) return false;
+  const scopes = scope.split(/\s+/);
+  return (
+    scopes.includes("https://www.googleapis.com/auth/webmasters.readonly") ||
+    scopes.includes("https://www.googleapis.com/auth/webmasters")
+  );
 }
 
 export interface GoogleCodeExchangeResult {
   tokens: GoogleTokens;
   email: string | null;
   emailVerified: boolean;
+  hasGscScope: boolean;
 }
 
 export async function exchangeGoogleCode(params: {
@@ -101,6 +112,7 @@ export async function exchangeGoogleCode(params: {
     },
     email,
     emailVerified,
+    hasGscScope: hasSearchConsoleScope(data.scope),
   };
 }
 

@@ -423,10 +423,10 @@ app.get("/auth/google/callback", async (c) => {
         maxAge: SESSION_TTL_SECONDS,
       });
 
-      // If this first-time SSO login also granted a GSC refresh token, auto-connect GSC
-      if (result.tokens.refreshToken) {
-        const existingGsc = await getGoogleTokens(c.env.DB, secrets.APP_SECRET);
-        if (!existingGsc) {
+      // If this first-time SSO login also granted GSC scope + refresh token, auto-connect GSC
+      const existingGsc = await getGoogleTokens(c.env.DB, secrets.APP_SECRET);
+      if (!existingGsc) {
+        if (result.hasGscScope && result.tokens.refreshToken) {
           await saveGoogleTokens(c.env.DB, result.tokens, secrets.APP_SECRET);
           c.executionCtx.waitUntil(
             syncAllSources(c.env.DB, secrets, "manual", 95).catch((err) => {
@@ -440,6 +440,9 @@ app.get("/auth/google/callback", async (c) => {
           );
           return c.redirect("/?google_connected=1");
         }
+        if (!result.hasGscScope) {
+          return c.redirect("/?oauth_warning=missing_gsc_scope");
+        }
       }
 
       return c.redirect("/");
@@ -449,6 +452,10 @@ app.get("/auth/google/callback", async (c) => {
     const session = await evaluateSession(getCookie(c, SESSION_COOKIE), secrets);
     if (!session.authenticated) {
       return c.redirect("/?auth_error=auth_required");
+    }
+
+    if (!result.hasGscScope) {
+      return c.redirect("/?oauth_error=missing_gsc_scope");
     }
 
     if (!result.tokens.refreshToken) {

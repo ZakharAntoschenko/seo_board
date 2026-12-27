@@ -68,6 +68,7 @@ export function App() {
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
+  const [backgroundSyncPolls, setBackgroundSyncPolls] = useState(0);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedProject, setSelectedProject] = useState<ProjectOverview | null>(null);
@@ -87,10 +88,25 @@ export function App() {
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     if (params.get("google_connected") === "1") {
-      showToast("Google Search Console connected! Initial sync is running in the background.");
+      showToast("Google Search Console connected! Syncing your sites...");
+      setBackgroundSyncPolls(8);
+      window.history.replaceState({}, "", "/");
+    } else if (params.get("oauth_warning") === "missing_gsc_scope") {
+      showToast(
+        "Signed in! To sync GSC data, open Settings → Sign in with Google and check the Search Console permission box.",
+        "error"
+      );
       window.history.replaceState({}, "", "/");
     } else if (params.get("oauth_error")) {
-      showToast(`Google OAuth error: ${params.get("oauth_error")}`, "error");
+      const code = params.get("oauth_error");
+      if (code === "missing_gsc_scope") {
+        showToast(
+          "Search Console permission was not checked on the Google consent screen. Please reconnect and tick the Search Console box.",
+          "error"
+        );
+      } else {
+        showToast(`Google OAuth error: ${code}`, "error");
+      }
       window.history.replaceState({}, "", "/");
     } else if (params.get("auth_error")) {
       const code = params.get("auth_error");
@@ -157,6 +173,30 @@ export function App() {
       void loadData();
     }
   }, [authState.checked, authState.authenticated, loadData]);
+
+  // Auto-refresh while a post-OAuth background sync is running
+  useEffect(() => {
+    if (!authState.authenticated) return;
+    const isRunning = settings?.latestSync?.status === "running";
+    const hasProjects = (overview?.projects.length ?? 0) > 0;
+    if (!isRunning && (hasProjects || backgroundSyncPolls <= 0)) {
+      if (backgroundSyncPolls > 0) setBackgroundSyncPolls(0);
+      return;
+    }
+
+    const timer = setTimeout(() => {
+      setBackgroundSyncPolls((n) => (n > 0 ? n - 1 : 0));
+      void loadData();
+    }, 2500);
+
+    return () => clearTimeout(timer);
+  }, [
+    authState.authenticated,
+    settings?.latestSync?.status,
+    overview?.projects.length,
+    backgroundSyncPolls,
+    loadData,
+  ]);
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();

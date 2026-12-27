@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { decryptSecret, encryptSecret, signSessionToken, verifySessionToken } from "./crypto";
 import { displayNameFromDomain, normalizeDomain, parseBingDate } from "./domain";
+import { hasSearchConsoleScope } from "./gsc";
 import { parseAllowedEmails } from "./settings";
 
 describe("domain normalization", () => {
@@ -78,5 +79,16 @@ describe("crypto & auth helpers", () => {
       "bob@test.io",
     ]);
     expect(parseAllowedEmails(undefined)).toEqual([]);
+  });
+
+  it("validates granted Google Search Console OAuth scope", () => {
+    expect(
+      hasSearchConsoleScope(
+        "openid https://www.googleapis.com/auth/userinfo.email https://www.googleapis.com/auth/webmasters.readonly"
+      )
+    ).toBe(true);
+    expect(hasSearchConsoleScope("https://www.googleapis.com/auth/webmasters")).toBe(true);
+    expect(hasSearchConsoleScope("openid email")).toBe(false);
+    expect(hasSearchConsoleScope(undefined)).toBe(false);
   });
 });
