@@ -1,0 +1,13 @@
+# Optional: Protect the dashboard with a login password (strongly recommended in production)
+# DASHBOARD_PASSWORD=change-me-to-a-strong-password
+
+# Optional: Secret used to sign session cookies and encrypt stored API keys/tokens in D1
+# Generate with: openssl rand -hex 32
+APP_SECRET=dev-local-secret-change-in-production
+
+# Optional: You can set Google OAuth credentials here OR paste them directly in the Settings UI
+# GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+# GOOGLE_CLIENT_SECRET=your-client-secret
+
+# Optional: You can set Bing Webmaster API key here OR paste it directly in the Settings UI
+# BING_API_KEY=your-bing-webmaster-api-key
