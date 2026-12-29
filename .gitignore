@@ -7,4 +7,7 @@ wrangler.local.jsonc
 .env.*
 !.dev.vars.example
 *.local
+GEMINI.md
+AGENTS.local.md
+.agents/rules/local.md
 .DS_Store

@@ -74,7 +74,7 @@ npx wrangler login
 npx wrangler d1 create seo-board-db
 ```
 
-Copy the returned `database_id` into `wrangler.jsonc` (replace `00000000-0000-0000-0000-000000000000`), then apply remote migrations:
+Copy the returned `database_id` into `wrangler.jsonc` (replace `00000000-0000-0000-0000-000000000000`) — or copy `wrangler.jsonc` to a gitignored `wrangler.local.jsonc` and pass `-c wrangler.local.jsonc` to Wrangler commands so you never accidentally commit your personal `database_id`. Then apply remote migrations:
 
 ```bash
 npm run db:migrate:remote

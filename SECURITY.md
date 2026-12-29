@@ -11,8 +11,8 @@ SEO Board is designed to be self-hosted on your own Cloudflare account:
 
 ## Production Recommendations
 
-1. Always configure both `APP_SECRET` and `DASHBOARD_PASSWORD` via `wrangler secret put` before deploying to a public `*.workers.dev` URL (or put the Worker behind Cloudflare Access).
-2. Never commit `.dev.vars`, API keys, or real `database_id` values you wish to keep private if forking publicly.
+1. Always configure `APP_SECRET` and enable authentication via `ALLOWED_EMAILS` (Google SSO, recommended) or `DASHBOARD_PASSWORD` via `wrangler secret put` before deploying to a public `*.workers.dev` URL (or put the Worker behind Cloudflare Access).
+2. Never commit `.dev.vars`, `wrangler.local.jsonc`, API keys, or real `database_id` values you wish to keep private if forking publicly.
 
 ## Reporting a Vulnerability
 
