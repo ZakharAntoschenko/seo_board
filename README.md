@@ -1,6 +1,7 @@
 # SEO Board
 
 [![CI](https://github.com/ZakharAntoschenko/seo_board/actions/workflows/ci.yml/badge.svg)](https://github.com/ZakharAntoschenko/seo_board/actions/workflows/ci.yml)
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-serpity.com%2Fdemo-0d9488)](https://serpity.com/demo)
 [![License: MIT](https://img.shields.io/badge/License-MIT-sky.svg)](LICENSE)
 [![Cloudflare Workers](https://img.shields.io/badge/Deploy-Cloudflare%20Workers%20%2B%20D1-f38020)](https://workers.cloudflare.com/)
 [![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178c6)](https://www.typescriptlang.org/)
@@ -9,7 +10,9 @@
 
 Stop tab-hopping between Google Search Console and Bing Webmaster Tools across a dozen domains. Connect both once and monitor every site on a single screen with automatic domain merging and daily cron sync.
 
-![SEO Board Dashboard Preview](docs/dashboard-preview.jpg)
+👉 **[Live Interactive Demo → serpity.com/demo](https://serpity.com/demo)**
+
+[![SEO Board Dashboard Preview](docs/dashboard-preview.jpg)](https://serpity.com/demo)
 
 ---
 
@@ -20,7 +23,7 @@ Stop tab-hopping between Google Search Console and Bing Webmaster Tools across a
 - **Project Cards, Table View & Drilldown Drawer** — Scan sparklines, traffic share bars (Google vs. Bing), and growth badges at a glance, or click any project for a daily comparison breakdown.
 - **One-Time OAuth + API Key Setup** — Sign in once with Google OAuth 2.0 to discover all verified GSC properties automatically; paste your Bing Webmaster API key with instant validation.
 - **Daily Cron Auto-Sync** — Scheduled Cloudflare Worker cron (`0 6 * * *`) refreshes data into D1 so dashboard loads stay instant and historical metrics accumulate beyond API retention limits.
-- **Built-in Demo Mode** — Seed 8 realistic projects (180 days of GSC + Bing data) with one click to preview the UI before connecting credentials.
+- **Built-in Demo Mode** — Explore the **[hosted interactive demo](https://serpity.com/demo)** instantly in your browser, or seed 8 realistic projects (180 days of GSC + Bing data) locally with one click before connecting credentials.
 - **Privacy & Security First** — Your search data stays in your own Cloudflare D1 database. Stored tokens and keys are encrypted at rest with AES-GCM (`APP_SECRET`), and built-in **Google SSO** (`ALLOWED_EMAILS`) or password protection (`DASHBOARD_PASSWORD`) locks down public `*.workers.dev` URLs with HttpOnly HMAC-signed cookies.
 
 ---
