@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type ChartHighlightSeries,
   ChartLegend,
   type ChartSeriesVisibility,
   loadChartVisibility,
@@ -90,6 +91,8 @@ export function App() {
   const [chartVisibility, setChartVisibility] = useState<ChartSeriesVisibility>(() =>
     loadChartVisibility()
   );
+  const [highlightedChartSeries, setHighlightedChartSeries] =
+    useState<ChartHighlightSeries>(null);
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [sortBy, setSortBy] = useState<SortKey>("clicks");
   const [query, setQuery] = useState("");
@@ -818,6 +821,8 @@ export function App() {
                             hasBothSourcesInSeries(portfolio.dailySeries, chartMetric)
                         )
                       }
+                      highlightedSeries={highlightedChartSeries}
+                      onHighlightSeries={setHighlightedChartSeries}
                       totals={{
                         total:
                           chartMetric === "clicks"
@@ -872,6 +877,7 @@ export function App() {
                     metric={chartMetric}
                     height={230}
                     visibility={chartVisibility}
+                    highlightedSeries={highlightedChartSeries}
                   />
                 </div>
               </section>

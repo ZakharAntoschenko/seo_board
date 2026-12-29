@@ -4,6 +4,7 @@ import { hasBothSourcesInSeries, toggleChartSeries } from "../lib/chartMath";
 import { formatCtr, formatNumber, formatPosition } from "../lib/format";
 import type { ProjectOverview } from "../types";
 import {
+  type ChartHighlightSeries,
   ChartLegend,
   type ChartSeriesVisibility,
   DEFAULT_CHART_VISIBILITY,
@@ -28,6 +29,7 @@ export function ProjectDrawer({
   const [localVisibility, setLocalVisibility] = useState<ChartSeriesVisibility>(
     DEFAULT_CHART_VISIBILITY
   );
+  const [highlightedSeries, setHighlightedSeries] = useState<ChartHighlightSeries>(null);
 
   if (!project) return null;
 
@@ -130,6 +132,8 @@ export function ProjectDrawer({
               metric={metric}
               visibility={activeVisibility}
               onToggle={handleToggle}
+              highlightedSeries={highlightedSeries}
+              onHighlightSeries={setHighlightedSeries}
             />
             <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
               <button
@@ -162,6 +166,7 @@ export function ProjectDrawer({
             metric={metric}
             height={210}
             visibility={activeVisibility}
+            highlightedSeries={highlightedSeries}
           />
         </div>
 

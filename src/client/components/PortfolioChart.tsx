@@ -16,12 +16,15 @@ import type { SourceFilter, SparklinePoint } from "../types";
 export type { ChartSeriesVisibility };
 export { DEFAULT_CHART_VISIBILITY };
 
+export type ChartHighlightSeries = "total" | "gsc" | "bing" | "average" | null;
+
 interface PortfolioChartProps {
   series: SparklinePoint[];
   source: SourceFilter;
   metric: ChartMetric;
   height?: number;
   visibility?: ChartSeriesVisibility;
+  highlightedSeries?: ChartHighlightSeries;
 }
 
 interface ChartLegendProps {
@@ -30,11 +33,46 @@ interface ChartLegendProps {
   metric: ChartMetric;
   visibility: ChartSeriesVisibility;
   onToggle: (key: keyof ChartSeriesVisibility) => void;
+  highlightedSeries?: ChartHighlightSeries;
+  onHighlightSeries?: (series: ChartHighlightSeries) => void;
   totals?: {
     total: number;
     gsc: number;
     bing: number;
   };
+}
+
+function TotalSwatch({ active }: { active: boolean }) {
+  return (
+    <svg
+      width="14"
+      height="10"
+      viewBox="0 0 14 10"
+      aria-hidden="true"
+      className={`shrink-0 transition ${
+        active ? "text-zinc-900 dark:text-zinc-100" : "text-zinc-400 dark:text-zinc-600"
+      }`}
+    >
+      <line
+        x1="1"
+        y1="5"
+        x2="9"
+        y2="5"
+        stroke="currentColor"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeOpacity={active ? 1 : 0.55}
+      />
+      <circle
+        cx="10.5"
+        cy="5"
+        r="2.3"
+        className="fill-white dark:fill-[#111113]"
+        stroke="currentColor"
+        strokeWidth="1.8"
+      />
+    </svg>
+  );
 }
 
 const CHART_VISIBILITY_STORAGE_KEY = "seo_board_chart_visibility_v1";
@@ -83,6 +121,8 @@ export function ChartLegend({
   metric,
   visibility,
   onToggle,
+  highlightedSeries = null,
+  onHighlightSeries,
   totals,
 }: ChartLegendProps) {
   const effective = useMemo(
@@ -96,6 +136,18 @@ export function ChartLegend({
   );
 
   const isMultiToggleable = source === "all";
+  const hasSourcePills = source === "all" || source === "gsc" || source === "bing";
+
+  const highlightIf = (enabled: boolean, target: Exclude<ChartHighlightSeries, null>) => {
+    if (enabled && onHighlightSeries) {
+      onHighlightSeries(target);
+    }
+  };
+  const clearHighlight = () => {
+    if (onHighlightSeries) {
+      onHighlightSeries(null);
+    }
+  };
 
   return (
     <div className="flex flex-wrap items-center gap-1.5 text-xs">
@@ -103,21 +155,21 @@ export function ChartLegend({
         <button
           type="button"
           onClick={() => onToggle("showTotal")}
+          onMouseEnter={() => highlightIf(effective.showTotal, "total")}
+          onMouseLeave={clearHighlight}
+          onFocus={() => highlightIf(effective.showTotal, "total")}
+          onBlur={clearHighlight}
           aria-pressed={effective.showTotal}
           title="Toggle combined Google + Bing total line"
           className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 tabular-nums transition ${
             effective.showTotal
-              ? "border-zinc-300 bg-zinc-100/80 text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-100"
+              ? highlightedSeries === "total"
+                ? "border-zinc-400 bg-zinc-100 font-medium text-zinc-950 dark:border-zinc-600 dark:bg-zinc-800 dark:text-white"
+                : "border-zinc-300 bg-zinc-100/80 font-medium text-zinc-900 hover:border-zinc-400 dark:border-zinc-700 dark:bg-zinc-800/80 dark:text-zinc-100 dark:hover:border-zinc-600"
               : "border-transparent text-zinc-400 hover:bg-zinc-100/60 hover:text-zinc-600 dark:text-zinc-500 dark:hover:bg-zinc-800/50 dark:hover:text-zinc-300"
           }`}
         >
-          <span
-            className={`h-2 w-2 rounded-full transition ${
-              effective.showTotal
-                ? "bg-zinc-900 dark:bg-zinc-100"
-                : "border border-zinc-400 bg-transparent dark:border-zinc-600"
-            }`}
-          />
+          <TotalSwatch active={effective.showTotal} />
           <span>
             Total
             {totals ? ` (${formatCompact(totals.total)})` : ""}
@@ -125,16 +177,29 @@ export function ChartLegend({
         </button>
       )}
 
+      {effective.canShowTotal && hasSourcePills && (
+        <span
+          aria-hidden="true"
+          className="mx-0.5 hidden h-3.5 w-px bg-zinc-200 sm:inline-block dark:bg-zinc-800"
+        />
+      )}
+
       {(source === "all" || source === "gsc") &&
         (isMultiToggleable ? (
           <button
             type="button"
             onClick={() => onToggle("showGsc")}
+            onMouseEnter={() => highlightIf(effective.showGsc, "gsc")}
+            onMouseLeave={clearHighlight}
+            onFocus={() => highlightIf(effective.showGsc, "gsc")}
+            onBlur={clearHighlight}
             aria-pressed={effective.showGsc}
             title="Toggle Google Search Console line"
             className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 tabular-nums transition ${
               effective.showGsc
-                ? "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700"
+                ? highlightedSeries === "gsc"
+                  ? "border-blue-300 bg-blue-50/60 text-zinc-900 dark:border-blue-800 dark:bg-blue-950/40 dark:text-zinc-100"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700"
                 : "border-transparent text-zinc-400 hover:bg-zinc-100/60 hover:text-zinc-600 dark:text-zinc-500 dark:hover:bg-zinc-800/50 dark:hover:text-zinc-300"
             }`}
           >
@@ -163,11 +228,17 @@ export function ChartLegend({
           <button
             type="button"
             onClick={() => onToggle("showBing")}
+            onMouseEnter={() => highlightIf(effective.showBing, "bing")}
+            onMouseLeave={clearHighlight}
+            onFocus={() => highlightIf(effective.showBing, "bing")}
+            onBlur={clearHighlight}
             aria-pressed={effective.showBing}
             title="Toggle Bing Webmaster Tools line"
             className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 tabular-nums transition ${
               effective.showBing
-                ? "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700"
+                ? highlightedSeries === "bing"
+                  ? "border-teal-300 bg-teal-50/60 text-zinc-900 dark:border-teal-800 dark:bg-teal-950/40 dark:text-zinc-100"
+                  : "border-zinc-200 bg-white text-zinc-700 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700"
                 : "border-transparent text-zinc-400 hover:bg-zinc-100/60 hover:text-zinc-600 dark:text-zinc-500 dark:hover:bg-zinc-800/50 dark:hover:text-zinc-300"
             }`}
           >
@@ -192,26 +263,38 @@ export function ChartLegend({
         ))}
 
       {periodAverage !== null && (
-        <button
-          type="button"
-          onClick={() => onToggle("showAverage")}
-          aria-pressed={effective.showAverage}
-          title="Toggle daily average reference line for finalized days"
-          className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 tabular-nums transition ${
-            effective.showAverage
-              ? "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700"
-              : "border-transparent text-zinc-400 hover:bg-zinc-100/60 hover:text-zinc-600 dark:text-zinc-500 dark:hover:bg-zinc-800/50 dark:hover:text-zinc-300"
-          }`}
-        >
+        <>
           <span
-            className={`w-3 border-t border-dashed transition ${
-              effective.showAverage
-                ? "border-zinc-500 dark:border-zinc-400"
-                : "border-zinc-300 dark:border-zinc-600"
-            }`}
+            aria-hidden="true"
+            className="mx-0.5 hidden h-3.5 w-px bg-zinc-200 sm:inline-block dark:bg-zinc-800"
           />
-          <span>Avg</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => onToggle("showAverage")}
+            onMouseEnter={() => highlightIf(effective.showAverage, "average")}
+            onMouseLeave={clearHighlight}
+            onFocus={() => highlightIf(effective.showAverage, "average")}
+            onBlur={clearHighlight}
+            aria-pressed={effective.showAverage}
+            title="Toggle daily average reference line for finalized days"
+            className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 tabular-nums transition ${
+              effective.showAverage
+                ? highlightedSeries === "average"
+                  ? "border-zinc-300 bg-zinc-100/70 text-zinc-900 dark:border-zinc-700 dark:bg-zinc-800/70 dark:text-zinc-100"
+                  : "border-zinc-200 bg-white text-zinc-600 hover:border-zinc-300 dark:border-zinc-800 dark:bg-zinc-900/70 dark:text-zinc-300 dark:hover:border-zinc-700"
+                : "border-transparent text-zinc-400 hover:bg-zinc-100/60 hover:text-zinc-600 dark:text-zinc-500 dark:hover:bg-zinc-800/50 dark:hover:text-zinc-300"
+            }`}
+          >
+            <span
+              className={`w-3 border-t-[1.5px] border-dotted transition ${
+                effective.showAverage
+                  ? "border-zinc-500 dark:border-zinc-400"
+                  : "border-zinc-300 dark:border-zinc-600"
+              }`}
+            />
+            <span>Avg</span>
+          </button>
+        </>
       )}
     </div>
   );
@@ -313,6 +396,7 @@ export function PortfolioChart({
   metric,
   height = 230,
   visibility = DEFAULT_CHART_VISIBILITY,
+  highlightedSeries = null,
 }: PortfolioChartProps) {
   const gscGradId = useId();
   const bingGradId = useId();
@@ -409,9 +493,8 @@ export function PortfolioChart({
       showTotal && totalSolidPts.length > 0 ? buildMonotonePath(totalSolidPts) : "";
     const totalFirst = totalSolidPts[0];
     const totalLast = totalSolidPts[totalSolidPts.length - 1];
-    const showTotalArea = showTotal && !showGsc && !showBing;
     const totalArea =
-      showTotalArea && totalSolidPts.length > 1 && totalFirst && totalLast
+      showTotal && totalSolidPts.length > 1 && totalFirst && totalLast
         ? `${totalLine} L ${totalLast.x.toFixed(1)} ${baselineY.toFixed(1)} L ${totalFirst.x.toFixed(1)} ${baselineY.toFixed(1)} Z`
         : "";
 
@@ -520,13 +603,51 @@ export function PortfolioChart({
       ? Math.max(0, plotRightX - chartData.pendingZoneStartX)
       : 0;
 
-  const sourceFillOpacity = showTotal ? "0.09" : "0.12";
+  const activeHighlight: ChartHighlightSeries =
+    highlightedSeries === "total" && showTotal
+      ? "total"
+      : highlightedSeries === "gsc" && showGsc
+        ? "gsc"
+        : highlightedSeries === "bing" && showBing
+          ? "bing"
+          : highlightedSeries === "average" && showAverage && chartData.avgY !== null
+            ? "average"
+            : null;
+
+  const hasSubSeries = showGsc || showBing;
+  const totalOpacity = activeHighlight && activeHighlight !== "total" ? 0.22 : 1;
+  const gscOpacity =
+    activeHighlight && activeHighlight !== "gsc"
+      ? 0.18
+      : showTotal && activeHighlight !== "gsc"
+        ? 0.68
+        : 1;
+  const bingOpacity =
+    activeHighlight && activeHighlight !== "bing"
+      ? 0.18
+      : showTotal && activeHighlight !== "bing"
+        ? 0.68
+        : 1;
+  const avgOpacity = activeHighlight && activeHighlight !== "average" ? 0.22 : 1;
+
+  const totalStrokeWidth = activeHighlight === "total" ? "2.6" : "2.35";
+  const gscStrokeWidth =
+    !showTotal || activeHighlight === "gsc" ? "1.85" : "1.35";
+  const bingStrokeWidth =
+    !showTotal || activeHighlight === "bing" ? "1.75" : "1.35";
+
+  const showGscAreaFill = showGsc && Boolean(chartData.gscArea) && (!showTotal || activeHighlight === "gsc");
+  const showBingAreaFill = showBing && Boolean(chartData.bingArea) && (!showTotal || activeHighlight === "bing");
+  const showTotalAreaFill = showTotal && Boolean(chartData.totalArea);
+
   const avgLabelY =
     chartData.avgY !== null
       ? chartData.avgY < padTop + 18
         ? chartData.avgY + 12
         : chartData.avgY - 5
       : 0;
+
+  const seriesTransitionStyle = { transition: "opacity 150ms ease" } as const;
 
   return (
     <div ref={containerRef} className="relative w-full select-none touch-pan-y">
@@ -541,15 +662,19 @@ export function PortfolioChart({
       >
         <defs>
           <linearGradient id={gscGradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#2563eb" stopOpacity={sourceFillOpacity} />
+            <stop offset="0%" stopColor="#2563eb" stopOpacity="0.12" />
             <stop offset="100%" stopColor="#2563eb" stopOpacity="0.0" />
           </linearGradient>
           <linearGradient id={bingGradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#0d9488" stopOpacity={sourceFillOpacity} />
+            <stop offset="0%" stopColor="#0d9488" stopOpacity="0.12" />
             <stop offset="100%" stopColor="#0d9488" stopOpacity="0.0" />
           </linearGradient>
           <linearGradient id={totalGradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#71717a" stopOpacity="0.14" />
+            <stop
+              offset="0%"
+              stopColor="#71717a"
+              stopOpacity={hasSubSeries ? "0.10" : "0.14"}
+            />
             <stop offset="100%" stopColor="#71717a" stopOpacity="0.0" />
           </linearGradient>
           <pattern
@@ -632,27 +757,39 @@ export function PortfolioChart({
         })}
 
         {/* Area fills (reported data only) */}
-        {showGsc && chartData.gscArea && (
-          <path d={chartData.gscArea} fill={`url(#${gscGradId})`} />
+        {showTotalAreaFill && (
+          <path
+            d={chartData.totalArea}
+            fill={`url(#${totalGradId})`}
+            style={{ opacity: totalOpacity, ...seriesTransitionStyle }}
+          />
         )}
-        {showBing && chartData.bingArea && (
-          <path d={chartData.bingArea} fill={`url(#${bingGradId})`} />
+        {showGscAreaFill && (
+          <path
+            d={chartData.gscArea}
+            fill={`url(#${gscGradId})`}
+            style={{ opacity: gscOpacity, ...seriesTransitionStyle }}
+          />
         )}
-        {chartData.totalArea && (
-          <path d={chartData.totalArea} fill={`url(#${totalGradId})`} />
+        {showBingAreaFill && (
+          <path
+            d={chartData.bingArea}
+            fill={`url(#${bingGradId})`}
+            style={{ opacity: bingOpacity, ...seriesTransitionStyle }}
+          />
         )}
 
         {/* Period daily average horizontal reference line */}
         {chartData.avgY !== null && chartData.avgLabel && (
-          <g>
+          <g style={{ opacity: avgOpacity, ...seriesTransitionStyle }}>
             <line
               x1={padLeft}
               x2={plotRightX}
               y1={chartData.avgY}
               y2={chartData.avgY}
-              className="stroke-zinc-400/80 dark:stroke-zinc-500/80"
-              strokeWidth="1.15"
-              strokeDasharray="4 4"
+              className="stroke-zinc-400/85 dark:stroke-zinc-500/85"
+              strokeWidth={activeHighlight === "average" ? "1.5" : "1.15"}
+              strokeDasharray="2 3"
             />
             <text
               x={padLeft + 6}
@@ -665,73 +802,98 @@ export function PortfolioChart({
           </g>
         )}
 
-        {/* Solid lines (reported data only) */}
+        {/* Component lines & pending tails (Google + Bing) */}
         {showGsc && chartData.gscLine && (
-          <path
-            d={chartData.gscLine}
-            fill="none"
-            stroke="#2563eb"
-            strokeWidth={showTotal ? "1.6" : "1.8"}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <g style={{ opacity: gscOpacity, ...seriesTransitionStyle }}>
+            <path
+              d={chartData.gscLine}
+              fill="none"
+              stroke="#2563eb"
+              strokeWidth={gscStrokeWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {gscTailPt && chartData.gscLastIdx < series.length - 1 && (
+              <line
+                x1={gscTailPt.x}
+                y1={gscTailPt.y}
+                x2={plotRightX}
+                y2={gscTailPt.y}
+                stroke="#2563eb"
+                strokeOpacity="0.4"
+                strokeWidth="1.4"
+                strokeDasharray="4 4"
+              />
+            )}
+          </g>
         )}
         {showBing && chartData.bingLine && (
-          <path
-            d={chartData.bingLine}
-            fill="none"
-            stroke="#0d9488"
-            strokeWidth={showTotal ? "1.55" : "1.7"}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        )}
-        {showTotal && chartData.totalLine && (
-          <path
-            d={chartData.totalLine}
-            fill="none"
-            className="stroke-zinc-900 dark:stroke-zinc-100"
-            strokeWidth="1.95"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
+          <g style={{ opacity: bingOpacity, ...seriesTransitionStyle }}>
+            <path
+              d={chartData.bingLine}
+              fill="none"
+              stroke="#0d9488"
+              strokeWidth={bingStrokeWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {bingTailPt && chartData.bingLastIdx < series.length - 1 && (
+              <line
+                x1={bingTailPt.x}
+                y1={bingTailPt.y}
+                x2={plotRightX}
+                y2={bingTailPt.y}
+                stroke="#0d9488"
+                strokeOpacity="0.4"
+                strokeWidth="1.4"
+                strokeDasharray="4 4"
+              />
+            )}
+          </g>
         )}
 
-        {/* Dashed continuation tails for lagging sources (prevents fake drop to zero) */}
-        {showGsc && gscTailPt && chartData.gscLastIdx < series.length - 1 && (
-          <line
-            x1={gscTailPt.x}
-            y1={gscTailPt.y}
-            x2={plotRightX}
-            y2={gscTailPt.y}
-            stroke="#2563eb"
-            strokeOpacity="0.4"
-            strokeWidth="1.5"
-            strokeDasharray="4 4"
-          />
-        )}
-        {showBing && bingTailPt && chartData.bingLastIdx < series.length - 1 && (
-          <line
-            x1={bingTailPt.x}
-            y1={bingTailPt.y}
-            x2={plotRightX}
-            y2={bingTailPt.y}
-            stroke="#0d9488"
-            strokeOpacity="0.4"
-            strokeWidth="1.5"
-            strokeDasharray="4 4"
-          />
-        )}
-        {showTotal && totalTailPt && chartData.totalLastIdx < series.length - 1 && (
-          <line
-            x1={totalTailPt.x}
-            y1={totalTailPt.y}
-            x2={plotRightX}
-            y2={totalTailPt.y}
-            className="stroke-zinc-900/35 dark:stroke-zinc-100/35"
-            strokeWidth="1.5"
-            strokeDasharray="4 4"
-          />
+        {/* Primary Total aggregate line with surface halo & persistent endpoint anchor */}
+        {showTotal && chartData.totalLine && (
+          <g style={{ opacity: totalOpacity, ...seriesTransitionStyle }}>
+            {hasSubSeries && (
+              <path
+                d={chartData.totalLine}
+                fill="none"
+                className="stroke-white dark:stroke-[#111113]"
+                strokeWidth="4.75"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            )}
+            <path
+              d={chartData.totalLine}
+              fill="none"
+              className="stroke-zinc-900 dark:stroke-zinc-100"
+              strokeWidth={totalStrokeWidth}
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+            {totalTailPt && chartData.totalLastIdx < series.length - 1 && (
+              <line
+                x1={totalTailPt.x}
+                y1={totalTailPt.y}
+                x2={plotRightX}
+                y2={totalTailPt.y}
+                className="stroke-zinc-900/35 dark:stroke-zinc-100/35"
+                strokeWidth="1.6"
+                strokeDasharray="4 4"
+              />
+            )}
+            {totalTailPt && chartData.totalLastIdx >= 0 && (
+              <circle
+                cx={totalTailPt.x}
+                cy={totalTailPt.y}
+                r="3.2"
+                className="fill-white stroke-zinc-900 dark:fill-[#111113] dark:stroke-zinc-100"
+                strokeWidth="2"
+              />
+            )}
+          </g>
         )}
 
         {/* X-axis date ticks */}
@@ -773,56 +935,69 @@ export function PortfolioChart({
               <circle
                 cx={hoverX}
                 cy={hoveredGscPt.y}
-                r="3.6"
+                r="3.4"
                 fill="#2563eb"
-                className="stroke-white dark:stroke-zinc-950"
-                strokeWidth="2"
+                className="stroke-white dark:stroke-[#111113]"
+                strokeWidth="1.8"
+                style={{ opacity: gscOpacity, ...seriesTransitionStyle }}
               />
             )}
             {showGsc && hovered.gscPending && gscTailPt && (
               <circle
                 cx={hoverX}
                 cy={gscTailPt.y}
-                r="3.3"
-                className="fill-white stroke-blue-600/60 dark:fill-zinc-950"
+                r="3.1"
+                className="fill-white stroke-blue-600/60 dark:fill-[#111113]"
                 strokeWidth="1.6"
+                style={{ opacity: gscOpacity, ...seriesTransitionStyle }}
               />
             )}
             {showBing && !hovered.bingPending && hoveredBingPt && (
               <circle
                 cx={hoverX}
                 cy={hoveredBingPt.y}
-                r="3.6"
+                r="3.4"
                 fill="#0d9488"
-                className="stroke-white dark:stroke-zinc-950"
-                strokeWidth="2"
+                className="stroke-white dark:stroke-[#111113]"
+                strokeWidth="1.8"
+                style={{ opacity: bingOpacity, ...seriesTransitionStyle }}
               />
             )}
             {showBing && hovered.bingPending && bingTailPt && (
               <circle
                 cx={hoverX}
                 cy={bingTailPt.y}
-                r="3.3"
-                className="fill-white stroke-teal-600/60 dark:fill-zinc-950"
+                r="3.1"
+                className="fill-white stroke-teal-600/60 dark:fill-[#111113]"
                 strokeWidth="1.6"
+                style={{ opacity: bingOpacity, ...seriesTransitionStyle }}
               />
             )}
             {showTotal && !hovered.gscPending && !hovered.bingPending && hoveredTotalPt && (
-              <circle
-                cx={hoverX}
-                cy={hoveredTotalPt.y}
-                r="4"
-                className="fill-zinc-900 stroke-white dark:fill-zinc-100 dark:stroke-zinc-950"
-                strokeWidth="2"
-              />
+              <g style={{ opacity: totalOpacity, ...seriesTransitionStyle }}>
+                <circle
+                  cx={hoverX}
+                  cy={hoveredTotalPt.y}
+                  r="4.6"
+                  className="fill-white stroke-zinc-900 dark:fill-[#111113] dark:stroke-zinc-100"
+                  strokeWidth="2.1"
+                />
+                <circle
+                  cx={hoverX}
+                  cy={hoveredTotalPt.y}
+                  r="1.4"
+                  className="fill-zinc-900 dark:fill-zinc-100"
+                />
+              </g>
             )}
             {showTotal && (hovered.gscPending || hovered.bingPending) && totalTailPt && (
               <circle
                 cx={hoverX}
                 cy={totalTailPt.y}
-                r="3.4"
-                className="fill-white stroke-zinc-900/50 dark:fill-zinc-950 dark:stroke-zinc-100/50"
+                r="3.6"
+                className="fill-white stroke-zinc-900/50 dark:fill-[#111113] dark:stroke-zinc-100/50"
                 strokeWidth="1.6"
+                style={{ opacity: totalOpacity, ...seriesTransitionStyle }}
               />
             )}
           </g>
@@ -882,10 +1057,8 @@ export function PortfolioChart({
           )}
           {source === "all" && (
             <div className="mt-1.5 flex items-center justify-between gap-4 border-t border-zinc-100 pt-1.5 tabular-nums dark:border-zinc-800">
-              <span className="flex items-center gap-1.5 text-zinc-500 dark:text-zinc-400">
-                {showTotal && (
-                  <span className="h-2 w-2 rounded-full bg-zinc-900 dark:bg-zinc-100" />
-                )}
+              <span className="flex items-center gap-1.5 font-medium text-zinc-700 dark:text-zinc-200">
+                {showTotal && <TotalSwatch active />}
                 {hovered.gscPending || hovered.bingPending ? "Partial" : "Total"}
               </span>
               {hovered.gscPending && hovered.bingPending ? (
