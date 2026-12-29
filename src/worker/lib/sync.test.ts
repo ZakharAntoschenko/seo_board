@@ -8,6 +8,7 @@ import {
   isMetricPointChanged,
   isTimestampWithin,
   parseSyncMeta,
+  runWithConcurrency,
   shouldRunSiteDiscovery,
   shouldSkipBingProject,
 } from "./sync";
@@ -319,5 +320,34 @@ describe("sync meta & timestamp helpers", () => {
     expect(isTimestampWithin("2026-12-29T11:50:00.000Z", nowMs, 15 * 60 * 1000)).toBe(true);
     expect(isTimestampWithin("2026-12-29T11:40:00.000Z", nowMs, 15 * 60 * 1000)).toBe(false);
     expect(isTimestampWithin("invalid", nowMs, 15 * 60 * 1000)).toBe(false);
+  });
+});
+
+describe("runWithConcurrency", () => {
+  it("processes all items while never exceeding the concurrency limit", async () => {
+    const items = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+    let inFlight = 0;
+    let peakInFlight = 0;
+    const processed: number[] = [];
+
+    await runWithConcurrency(items, 3, async (item) => {
+      inFlight += 1;
+      if (inFlight > peakInFlight) peakInFlight = inFlight;
+      await new Promise((resolve) => setTimeout(resolve, 5));
+      processed.push(item);
+      inFlight -= 1;
+    });
+
+    expect(peakInFlight).toBeLessThanOrEqual(3);
+    expect(peakInFlight).toBeGreaterThan(1);
+    expect(processed.sort((a, b) => a - b)).toEqual(items);
+  });
+
+  it("handles empty inputs cleanly", async () => {
+    let called = false;
+    await runWithConcurrency([], 4, async () => {
+      called = true;
+    });
+    expect(called).toBe(false);
   });
 });
