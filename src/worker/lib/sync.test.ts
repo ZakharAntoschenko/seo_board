@@ -4,6 +4,7 @@ import {
   BING_RECHECK_TTL_MS,
   SITE_DISCOVERY_TTL_MS,
   computeGscFetchRange,
+  computeGscPruneAfterDate,
   diffMetricPoints,
   isMetricPointChanged,
   isTimestampWithin,
@@ -14,7 +15,7 @@ import {
 } from "./sync";
 
 describe("computeGscFetchRange", () => {
-  it("uses full lookbackDays on first sync when no existing data", () => {
+  it("uses full lookbackDays ending yesterday UTC on first sync when no existing data", () => {
     expect(
       computeGscFetchRange({
         today: "2026-12-29",
@@ -22,10 +23,10 @@ describe("computeGscFetchRange", () => {
         existingMaxDate: null,
         force: false,
       })
-    ).toEqual({ startDate: "2026-09-25", endDate: "2026-12-29" });
+    ).toEqual({ startDate: "2026-09-25", endDate: "2026-12-28" });
   });
 
-  it("uses full lookbackDays when force is true even if data exists", () => {
+  it("uses full lookbackDays ending yesterday UTC when force is true even if data exists", () => {
     expect(
       computeGscFetchRange({
         today: "2026-12-29",
@@ -33,7 +34,7 @@ describe("computeGscFetchRange", () => {
         existingMaxDate: "2026-12-27",
         force: true,
       })
-    ).toEqual({ startDate: "2026-09-25", endDate: "2026-12-29" });
+    ).toEqual({ startDate: "2026-09-25", endDate: "2026-12-28" });
   });
 
   it("shrinks incremental window to finalization overlap when site is recently synced", () => {
@@ -45,7 +46,7 @@ describe("computeGscFetchRange", () => {
         existingMaxDate: "2026-12-27",
         force: false,
       })
-    ).toEqual({ startDate: "2026-12-23", endDate: "2026-12-29" });
+    ).toEqual({ startDate: "2026-12-23", endDate: "2026-12-28" });
   });
 
   it("clamps incremental window to requested lookbackDays for stale low-traffic sites", () => {
@@ -56,7 +57,73 @@ describe("computeGscFetchRange", () => {
         existingMaxDate: "2026-10-01",
         force: false,
       })
-    ).toEqual({ startDate: "2026-12-15", endDate: "2026-12-29" });
+    ).toEqual({ startDate: "2026-12-15", endDate: "2026-12-28" });
+  });
+});
+
+describe("computeGscPruneAfterDate", () => {
+  const makePt = (date: string): DailyMetricPoint => ({
+    date,
+    clicks: 10,
+    impressions: 100,
+    ctr: 0.1,
+    position: 5,
+  });
+
+  it("returns null in steady state when stored max_date is at or behind latest finalized date", () => {
+    expect(
+      computeGscPruneAfterDate({
+        rangeStartDate: "2026-12-22",
+        existingMaxDate: "2026-12-26",
+        returnedPoints: [makePt("2026-12-25"), makePt("2026-12-26")],
+      })
+    ).toBeNull();
+
+    expect(
+      computeGscPruneAfterDate({
+        rangeStartDate: "2026-12-22",
+        existingMaxDate: "2026-12-26",
+        returnedPoints: [makePt("2026-12-26"), makePt("2026-12-27")],
+      })
+    ).toBeNull();
+
+    expect(
+      computeGscPruneAfterDate({
+        rangeStartDate: "2026-12-22",
+        existingMaxDate: null,
+        returnedPoints: [makePt("2026-12-26")],
+      })
+    ).toBeNull();
+  });
+
+  it("returns latest finalized date when legacy preliminary rows exist beyond it", () => {
+    expect(
+      computeGscPruneAfterDate({
+        rangeStartDate: "2026-12-24",
+        existingMaxDate: "2026-12-29",
+        returnedPoints: [makePt("2026-12-24"), makePt("2026-12-26")],
+      })
+    ).toBe("2026-12-26");
+  });
+
+  it("prunes stored rows inside the queried window when GSC returns no finalized rows", () => {
+    expect(
+      computeGscPruneAfterDate({
+        rangeStartDate: "2026-12-24",
+        existingMaxDate: "2026-12-28",
+        returnedPoints: [],
+      })
+    ).toBe("2026-12-23");
+  });
+
+  it("preserves historical rows older than the queried window when GSC returns no recent rows", () => {
+    expect(
+      computeGscPruneAfterDate({
+        rangeStartDate: "2026-12-24",
+        existingMaxDate: "2026-11-15",
+        returnedPoints: [],
+      })
+    ).toBeNull();
   });
 });
 

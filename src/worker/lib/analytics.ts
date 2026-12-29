@@ -156,12 +156,31 @@ function maxIsoDate(dates: Array<string | null | undefined>): string | null {
   return max;
 }
 
+export function resolvePendingFlags(params: {
+  date: string;
+  hasGscSource: boolean;
+  hasBingSource: boolean;
+  gscLatestDate: string | null;
+  bingLatestDate: string | null;
+}): { gscPending: boolean; bingPending: boolean } {
+  return {
+    gscPending:
+      params.hasGscSource &&
+      (params.gscLatestDate === null || params.date > params.gscLatestDate),
+    bingPending:
+      params.hasBingSource &&
+      (params.bingLatestDate === null || params.date > params.bingLatestDate),
+  };
+}
+
 export async function buildPortfolioOverview(
   db: D1Database,
   days: number,
   source: SourceFilter
 ): Promise<OverviewResponse> {
   const safeDays = Math.min(Math.max(days, 7), 180);
+  const todayUtc = formatDateUTC(new Date());
+  const yesterdayUtc = addDaysUTC(todayUtc, -1);
 
   const [projectsBatch, latestBatch] = await db.batch([
     db.prepare(
@@ -174,9 +193,9 @@ export async function buildPortfolioOverview(
       `SELECT m.source, MAX(m.date) AS max_date
        FROM daily_metrics m
        INNER JOIN projects p ON p.id = m.project_id
-       WHERE p.is_active = 1
+       WHERE p.is_active = 1 AND m.date <= ?
        GROUP BY m.source`
-    ),
+    ).bind(yesterdayUtc),
   ]);
 
   const activeProjects = projectsBatch.results as ProjectRow[];
@@ -189,9 +208,6 @@ export async function buildPortfolioOverview(
     if (r.source === "bing") bingLatestDate = r.max_date;
   }
 
-  const todayUtc = formatDateUTC(new Date());
-  const yesterdayUtc = addDaysUTC(todayUtc, -1);
-
   const relevantLatest =
     source === "gsc"
       ? gscLatestDate
@@ -199,11 +215,11 @@ export async function buildPortfolioOverview(
         ? bingLatestDate
         : maxIsoDate([gscLatestDate, bingLatestDate]);
 
-  // For real data, extend the chart window at least through yesterday so reporting lags
-  // from GSC or Bing are explicitly visible as pending instead of silently hidden.
+  // For real data, extend the chart window through yesterday UTC so reporting lags
+  // from finalized GSC or Bing data are explicitly visible as pending instead of silently hidden.
   const endDate = hasDemoData
     ? (relevantLatest ?? addDaysUTC(todayUtc, -2))
-    : (maxIsoDate([relevantLatest, yesterdayUtc]) ?? yesterdayUtc);
+    : yesterdayUtc;
 
   const startDate = addDaysUTC(endDate, -(safeDays - 1));
   const prevEndDate = addDaysUTC(startDate, -1);
@@ -254,11 +270,20 @@ export async function buildPortfolioOverview(
   let portfolioGscImpressions = 0;
   let portfolioBingImpressions = 0;
 
-  const isGscPending = (date: string) => gscLatestDate === null || date > gscLatestDate;
-  const isBingPending = (date: string) => bingLatestDate === null || date > bingLatestDate;
+  const hasGscProjects =
+    activeProjects.some((p) => Boolean(p.gsc_site_url)) || gscLatestDate !== null;
+  const hasBingProjects =
+    activeProjects.some((p) => Boolean(p.bing_site_url)) || bingLatestDate !== null;
 
   const portfolioDailyMap = new Map<string, SparklinePoint>();
   for (const d of dates) {
+    const pending = resolvePendingFlags({
+      date: d,
+      hasGscSource: hasGscProjects,
+      hasBingSource: hasBingProjects,
+      gscLatestDate,
+      bingLatestDate,
+    });
     portfolioDailyMap.set(d, {
       date: d,
       clicks: 0,
@@ -267,8 +292,8 @@ export async function buildPortfolioOverview(
       bingClicks: 0,
       gscImpressions: 0,
       bingImpressions: 0,
-      gscPending: isGscPending(d),
-      bingPending: isBingPending(d),
+      gscPending: pending.gscPending,
+      bingPending: pending.bingPending,
     });
   }
 
@@ -277,8 +302,17 @@ export async function buildPortfolioOverview(
     prevSelected.set(p.id, emptyBucket());
     curGsc.set(p.id, emptyBucket());
     curBing.set(p.id, emptyBucket());
+    const pHasGsc = Boolean(p.gsc_site_url);
+    const pHasBing = Boolean(p.bing_site_url);
     const map = new Map<string, SparklinePoint>();
     for (const d of dates) {
+      const pending = resolvePendingFlags({
+        date: d,
+        hasGscSource: pHasGsc,
+        hasBingSource: pHasBing,
+        gscLatestDate,
+        bingLatestDate,
+      });
       map.set(d, {
         date: d,
         clicks: 0,
@@ -287,8 +321,8 @@ export async function buildPortfolioOverview(
         bingClicks: 0,
         gscImpressions: 0,
         bingImpressions: 0,
-        gscPending: isGscPending(d),
-        bingPending: isBingPending(d),
+        gscPending: pending.gscPending,
+        bingPending: pending.bingPending,
       });
     }
     projectDaily.set(p.id, map);

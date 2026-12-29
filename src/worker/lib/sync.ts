@@ -122,8 +122,9 @@ export function isTimestampWithin(
 /**
  * Computes the minimal GSC query window for a project:
  * - Full `lookbackDays` window on forced backfill or first sync (no existing data).
- * - Incremental overlap window on regular manual/cron syncs to cover GSC `dataState: "all"`
- *   finalization revisions without re-fetching 90+ days of settled history.
+ * - Incremental overlap window on regular manual/cron syncs to cover GSC `dataState: "final"`
+ *   finalization lag without re-fetching 90+ days of settled history.
+ * - Ends at yesterday UTC because finalized daily data is never available for an in-progress day.
  */
 export function computeGscFetchRange(params: {
   today: string;
@@ -131,9 +132,10 @@ export function computeGscFetchRange(params: {
   existingMaxDate: string | null;
   force: boolean;
 }): { startDate: string; endDate: string } {
-  const requestedStart = addDaysUTC(params.today, -params.lookbackDays);
+  const endDate = addDaysUTC(params.today, -1);
+  const requestedStart = addDaysUTC(params.today, -Math.max(1, params.lookbackDays));
   if (params.force || !params.existingMaxDate) {
-    return { startDate: requestedStart, endDate: params.today };
+    return { startDate: requestedStart, endDate };
   }
 
   const overlapFromLatest = addDaysUTC(params.existingMaxDate, -GSC_FINALIZATION_OVERLAP_DAYS);
@@ -142,7 +144,39 @@ export function computeGscFetchRange(params: {
     overlapFromLatest < recentWindow ? overlapFromLatest : recentWindow;
   const startDate = incrementalStart > requestedStart ? incrementalStart : requestedStart;
 
-  return { startDate, endDate: params.today };
+  return { startDate, endDate };
+}
+
+/**
+ * Determines whether previously stored GSC rows after the latest finalized date returned
+ * by a `dataState: "final"` query should be pruned (for example, legacy preliminary rows
+ * written by earlier `dataState: "all"` syncs).
+ * Returns an exclusive date threshold (`DELETE ... WHERE date > threshold`), or null when
+ * no pruning is required.
+ */
+export function computeGscPruneAfterDate(params: {
+  rangeStartDate: string;
+  existingMaxDate: string | null;
+  returnedPoints: DailyMetricPoint[];
+}): string | null {
+  if (!params.existingMaxDate) return null;
+
+  let latestReturned: string | null = null;
+  for (const pt of params.returnedPoints) {
+    if (!latestReturned || pt.date > latestReturned) {
+      latestReturned = pt.date;
+    }
+  }
+
+  if (latestReturned) {
+    return params.existingMaxDate > latestReturned ? latestReturned : null;
+  }
+
+  // No finalized rows returned in [rangeStartDate, rangeEndDate]:
+  // prune any previously stored rows that fall inside or beyond the queried window.
+  return params.existingMaxDate >= params.rangeStartDate
+    ? addDaysUTC(params.rangeStartDate, -1)
+    : null;
 }
 
 /**
@@ -347,14 +381,16 @@ interface FetchedMetricBatch {
   source: "gsc" | "bing";
   points: DailyMetricPoint[];
   hasExistingRows: boolean;
+  pruneAfterDate?: string | null;
 }
 
 async function upsertChangedMetricsBatch(
   db: D1Database,
   batches: FetchedMetricBatch[]
 ): Promise<number> {
-  const nonEmpty = batches.filter((b) => b.points.length > 0);
-  if (nonEmpty.length === 0) return 0;
+  const withPoints = batches.filter((b) => b.points.length > 0);
+  const toPrune = batches.filter((b) => Boolean(b.pruneAfterDate));
+  if (withPoints.length === 0 && toPrune.length === 0) return 0;
 
   // 1. Read existing rows for all batches that already have history in 1 D1 batch round-trip
   const selectStmt = db.prepare(
@@ -366,7 +402,7 @@ async function upsertChangedMetricsBatch(
   const batchesNeedingDiff: FetchedMetricBatch[] = [];
   const selectStatements: D1PreparedStatement[] = [];
 
-  for (const batch of nonEmpty) {
+  for (const batch of withPoints) {
     if (!batch.hasExistingRows) continue;
     let minDate = batch.points[0].date;
     let maxDate = batch.points[0].date;
@@ -410,7 +446,8 @@ async function upsertChangedMetricsBatch(
   );
 
   const writeStatements: D1PreparedStatement[] = [];
-  for (const batch of nonEmpty) {
+  let upsertedCount = 0;
+  for (const batch of withPoints) {
     const existingByDate = existingMaps.get(batch);
     const toWrite = existingByDate ? diffMetricPoints(batch.points, existingByDate) : batch.points;
     for (const pt of toWrite) {
@@ -425,13 +462,26 @@ async function upsertChangedMetricsBatch(
           pt.position
         )
       );
+      upsertedCount += 1;
+    }
+  }
+
+  // 3. Prune stale unfinalized rows (e.g. legacy dataState: "all" rows beyond latest finalized date)
+  if (toPrune.length > 0) {
+    const deleteStmt = db.prepare(
+      `DELETE FROM daily_metrics
+       WHERE project_id = ? AND source = ? AND date > ?`
+    );
+    for (const batch of toPrune) {
+      if (!batch.pruneAfterDate) continue;
+      writeStatements.push(deleteStmt.bind(batch.projectId, batch.source, batch.pruneAfterDate));
     }
   }
 
   if (writeStatements.length === 0) return 0;
 
   await runChunkedBatch(db, writeStatements);
-  return writeStatements.length;
+  return upsertedCount;
 }
 
 export async function syncAllSources(
@@ -774,6 +824,11 @@ export async function syncAllSources(
             source: "gsc",
             points,
             hasExistingRows: Boolean(cov),
+            pruneAfterDate: computeGscPruneAfterDate({
+              rangeStartDate: range.startDate,
+              existingMaxDate: cov?.max_date ?? null,
+              returnedPoints: points,
+            }),
           });
           gscSitesSynced += 1;
         } catch (err) {

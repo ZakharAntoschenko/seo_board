@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { formatCompact, formatCtr, formatPosition } from "../lib/format";
-import type { ProjectOverview } from "../types";
+import type { ProjectOverview, SourceFilter } from "../types";
 import { Sparkline } from "./Sparkline";
 
 interface ProjectCardProps {
   project: ProjectOverview;
+  source?: SourceFilter;
   onSelect: (project: ProjectOverview) => void;
 }
 
@@ -67,7 +68,7 @@ export function DeltaBadge({
   );
 }
 
-export function ProjectCard({ project, onSelect }: ProjectCardProps) {
+export function ProjectCard({ project, source = "all", onSelect }: ProjectCardProps) {
   const totalSplitClicks = project.breakdown.gsc.clicks + project.breakdown.bing.clicks;
   const gscPct =
     totalSplitClicks > 0 ? Math.round((project.breakdown.gsc.clicks / totalSplitClicks) * 100) : 0;
@@ -137,7 +138,7 @@ export function ProjectCard({ project, onSelect }: ProjectCardProps) {
 
       {/* Sparkline */}
       <div className="mt-2.5">
-        <Sparkline data={project.sparkline} trend={trend} height={36} />
+        <Sparkline data={project.sparkline} source={source} trend={trend} height={36} />
       </div>
 
       {/* Secondary metrics */}

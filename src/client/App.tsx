@@ -932,6 +932,7 @@ export function App() {
                   <ProjectCard
                     key={project.id}
                     project={project}
+                    source={source}
                     onSelect={setSelectedProject}
                   />
                 ))}
@@ -1008,7 +1009,7 @@ export function App() {
                             {formatPosition(p.position)}
                           </td>
                           <td className="px-4 py-2">
-                            <Sparkline data={p.sparkline} trend={trend} height={26} />
+                            <Sparkline data={p.sparkline} source={source} trend={trend} height={26} />
                           </td>
                         </tr>
                       );

@@ -1,13 +1,19 @@
 import { useId } from "react";
-import type { SparklinePoint } from "../types";
+import type { SourceFilter, SparklinePoint } from "../types";
 
 interface SparklineProps {
   data: SparklinePoint[];
+  source?: SourceFilter;
   trend?: "up" | "down" | "neutral";
   height?: number;
 }
 
-export function Sparkline({ data, trend = "neutral", height = 38 }: SparklineProps) {
+export function Sparkline({
+  data,
+  source = "all",
+  trend = "neutral",
+  height = 38,
+}: SparklineProps) {
   const gradientId = useId();
   const width = 220;
   const padY = 4;
@@ -23,11 +29,17 @@ export function Sparkline({ data, trend = "neutral", height = 38 }: SparklinePro
     );
   }
 
-  // Stop solid line at the last day where at least one source has reported data
+  // Stop solid line at the last complete day for the active source filter
   let lastReportedIdx = -1;
   for (let i = 0; i < data.length; i += 1) {
     const pt = data[i];
-    if (!pt.gscPending || !pt.bingPending) {
+    const isReported =
+      source === "gsc"
+        ? !pt.gscPending
+        : source === "bing"
+          ? !pt.bingPending
+          : !pt.gscPending && !pt.bingPending;
+    if (isReported) {
       lastReportedIdx = i;
     }
   }

@@ -15,7 +15,7 @@ SEO Board is an open-source, self-hosted SEO portfolio dashboard combining **Goo
 - `src/worker/index.ts` — Hono HTTP API (`/api/*`, `/auth/*`), auth middleware, cron handler.
 - `src/worker/lib/analytics.ts` — Portfolio and per-project KPI aggregation, period-over-period deltas, freshness & pending-day series.
 - `src/worker/lib/sync.ts` — Site discovery, domain merging, batched D1 metric upserts, `sync_logs` tracking.
-- `src/worker/lib/gsc.ts` — Google OAuth 2.0 flow, token refresh, GSC API calls (`dataState: "all"`).
+- `src/worker/lib/gsc.ts` — Google OAuth 2.0 flow, token refresh, GSC API calls (`dataState: "final"`).
 - `src/worker/lib/bing.ts` — Bing Webmaster API calls (`GetUserSites`, `GetRankAndTrafficStats`).
 - `src/worker/lib/domain.ts` — Domain normalization, display name derivation, Bing WCF date parsing, UTC date helpers.
 - `src/worker/lib/crypto.ts` — Web Crypto AES-256-GCM encryption for D1 secrets and HMAC-SHA256 session signing.
