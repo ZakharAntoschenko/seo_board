@@ -1,19 +1,45 @@
 import { ExternalLink, X } from "lucide-react";
 import { useState } from "react";
+import { hasBothSourcesInSeries, toggleChartSeries } from "../lib/chartMath";
 import { formatCtr, formatNumber, formatPosition } from "../lib/format";
 import type { ProjectOverview } from "../types";
-import { PortfolioChart } from "./PortfolioChart";
+import {
+  ChartLegend,
+  type ChartSeriesVisibility,
+  DEFAULT_CHART_VISIBILITY,
+  PortfolioChart,
+} from "./PortfolioChart";
 import { DeltaBadge, SiteFavicon } from "./ProjectCard";
 
 interface ProjectDrawerProps {
   project: ProjectOverview | null;
   onClose: () => void;
+  chartVisibility?: ChartSeriesVisibility;
+  onToggleChartSeries?: (key: keyof ChartSeriesVisibility, canShowTotal: boolean) => void;
 }
 
-export function ProjectDrawer({ project, onClose }: ProjectDrawerProps) {
+export function ProjectDrawer({
+  project,
+  onClose,
+  chartVisibility,
+  onToggleChartSeries,
+}: ProjectDrawerProps) {
   const [metric, setMetric] = useState<"clicks" | "impressions">("clicks");
+  const [localVisibility, setLocalVisibility] = useState<ChartSeriesVisibility>(
+    DEFAULT_CHART_VISIBILITY
+  );
 
   if (!project) return null;
+
+  const activeVisibility = chartVisibility ?? localVisibility;
+  const canShowTotal = hasBothSourcesInSeries(project.sparkline, metric);
+  const handleToggle = (key: keyof ChartSeriesVisibility) => {
+    if (onToggleChartSeries) {
+      onToggleChartSeries(key, canShowTotal);
+    } else {
+      setLocalVisibility((prev) => toggleChartSeries(prev, key, canShowTotal));
+    }
+  };
 
   const gscExternalUrl = project.gscSiteUrl
     ? `https://search.google.com/search-console/performance/search-analytics?resource_id=${encodeURIComponent(project.gscSiteUrl)}`
@@ -97,17 +123,14 @@ export function ProjectDrawer({ project, onClose }: ProjectDrawerProps) {
 
         {/* Daily chart */}
         <div className="mt-5 rounded-lg border border-zinc-200 p-4 dark:border-zinc-800">
-          <div className="mb-3 flex items-center justify-between">
-            <div className="flex items-center gap-4 text-xs text-zinc-500 dark:text-zinc-400">
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-blue-600" />
-                Google
-              </span>
-              <span className="flex items-center gap-1.5">
-                <span className="h-2 w-2 rounded-full bg-teal-600" />
-                Bing
-              </span>
-            </div>
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <ChartLegend
+              series={project.sparkline}
+              source="all"
+              metric={metric}
+              visibility={activeVisibility}
+              onToggle={handleToggle}
+            />
             <div className="inline-flex rounded-md border border-zinc-200 bg-zinc-50 p-0.5 text-xs dark:border-zinc-800 dark:bg-zinc-900">
               <button
                 type="button"
@@ -133,7 +156,13 @@ export function ProjectDrawer({ project, onClose }: ProjectDrawerProps) {
               </button>
             </div>
           </div>
-          <PortfolioChart series={project.sparkline} source="all" metric={metric} height={210} />
+          <PortfolioChart
+            series={project.sparkline}
+            source="all"
+            metric={metric}
+            height={210}
+            visibility={activeVisibility}
+          />
         </div>
 
         {/* Source breakdown */}

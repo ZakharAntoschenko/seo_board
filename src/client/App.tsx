@@ -10,11 +10,18 @@ import {
   Table2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { PortfolioChart } from "./components/PortfolioChart";
+import {
+  ChartLegend,
+  type ChartSeriesVisibility,
+  loadChartVisibility,
+  PortfolioChart,
+  saveChartVisibility,
+} from "./components/PortfolioChart";
 import { DeltaBadge, ProjectCard, SiteFavicon } from "./components/ProjectCard";
 import { ProjectDrawer } from "./components/ProjectDrawer";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sparkline } from "./components/Sparkline";
+import { hasBothSourcesInSeries, toggleChartSeries } from "./lib/chartMath";
 import {
   formatCompact,
   formatCtr,
@@ -80,9 +87,23 @@ export function App() {
   const [days, setDays] = useState<7 | 28 | 90>(28);
   const [source, setSource] = useState<SourceFilter>("all");
   const [chartMetric, setChartMetric] = useState<"clicks" | "impressions">("clicks");
+  const [chartVisibility, setChartVisibility] = useState<ChartSeriesVisibility>(() =>
+    loadChartVisibility()
+  );
   const [viewMode, setViewMode] = useState<"grid" | "table">("grid");
   const [sortBy, setSortBy] = useState<SortKey>("clicks");
   const [query, setQuery] = useState("");
+
+  const handleToggleChartSeries = useCallback(
+    (key: keyof ChartSeriesVisibility, canShowTotal: boolean) => {
+      setChartVisibility((prev) => {
+        const next = toggleChartSeries(prev, key, canShowTotal);
+        saveChartVisibility(next);
+        return next;
+      });
+    },
+    []
+  );
 
   const [overview, setOverview] = useState<OverviewResponse | null>(null);
   const [settings, setSettings] = useState<SettingsResponse | null>(null);
@@ -785,28 +806,33 @@ export function App() {
                 {/* Chart area */}
                 <div className="p-4 sm:p-5">
                   <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex items-center gap-4 text-xs text-zinc-500 dark:text-zinc-400">
-                      {(source === "all" || source === "gsc") && (
-                        <span className="flex items-center gap-1.5 tabular-nums">
-                          <span className="h-2 w-2 rounded-full bg-blue-600" />
-                          Google ({formatCompact(
-                            chartMetric === "clicks"
-                              ? portfolio.gscClicks
-                              : portfolio.gscImpressions
-                          )})
-                        </span>
-                      )}
-                      {(source === "all" || source === "bing") && (
-                        <span className="flex items-center gap-1.5 tabular-nums">
-                          <span className="h-2 w-2 rounded-full bg-teal-600" />
-                          Bing ({formatCompact(
-                            chartMetric === "clicks"
-                              ? portfolio.bingClicks
-                              : portfolio.bingImpressions
-                          )})
-                        </span>
-                      )}
-                    </div>
+                    <ChartLegend
+                      series={portfolio.dailySeries}
+                      source={source}
+                      metric={chartMetric}
+                      visibility={chartVisibility}
+                      onToggle={(key) =>
+                        handleToggleChartSeries(
+                          key,
+                          source === "all" &&
+                            hasBothSourcesInSeries(portfolio.dailySeries, chartMetric)
+                        )
+                      }
+                      totals={{
+                        total:
+                          chartMetric === "clicks"
+                            ? portfolio.clicks
+                            : portfolio.impressions,
+                        gsc:
+                          chartMetric === "clicks"
+                            ? portfolio.gscClicks
+                            : portfolio.gscImpressions,
+                        bing:
+                          chartMetric === "clicks"
+                            ? portfolio.bingClicks
+                            : portfolio.bingImpressions,
+                      }}
+                    />
                     <div className="flex flex-wrap items-center gap-3 text-[11px] text-zinc-400 dark:text-zinc-500">
                       {overview?.freshness &&
                         (overview.freshness.gscLatestDate || overview.freshness.bingLatestDate) && (
@@ -845,6 +871,7 @@ export function App() {
                     source={source}
                     metric={chartMetric}
                     height={230}
+                    visibility={chartVisibility}
                   />
                 </div>
               </section>
@@ -1023,7 +1050,12 @@ export function App() {
       </main>
 
       {/* Modals & Drawers */}
-      <ProjectDrawer project={selectedProject} onClose={() => setSelectedProject(null)} />
+      <ProjectDrawer
+        project={selectedProject}
+        onClose={() => setSelectedProject(null)}
+        chartVisibility={chartVisibility}
+        onToggleChartSeries={handleToggleChartSeries}
+      />
       <SettingsModal
         open={settingsOpen}
         settings={settings}
