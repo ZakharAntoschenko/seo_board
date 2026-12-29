@@ -122,3 +122,15 @@ export interface ManagedProject {
   is_demo: number;
   updated_at: string;
 }
+
+export interface SyncResponse {
+  status: "success" | "partial" | "error" | "skipped";
+  reason?: "already_running" | "recently_synced" | "no_integrations";
+  gscSitesSynced: number;
+  bingSitesSynced: number;
+  gscSitesSkipped?: number;
+  bingSitesSkipped?: number;
+  rowsUpserted: number;
+  errors: string[];
+  finishedAt: string;
+}

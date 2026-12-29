@@ -9,7 +9,7 @@ import {
   Sun,
   Table2,
 } from "lucide-react";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PortfolioChart } from "./components/PortfolioChart";
 import { DeltaBadge, ProjectCard, SiteFavicon } from "./components/ProjectCard";
 import { ProjectDrawer } from "./components/ProjectDrawer";
@@ -28,9 +28,18 @@ import type {
   ProjectOverview,
   SettingsResponse,
   SourceFilter,
+  SyncResponse,
 } from "./types";
 
 type SortKey = "clicks" | "impressions" | "growth" | "position" | "name";
+const STALE_RUNNING_SYNC_MS = 5 * 60 * 1000;
+
+function isActivelyRunningSync(sync: SettingsResponse["latestSync"] | undefined): boolean {
+  if (!sync || sync.status !== "running") return false;
+  const startedMs = Date.parse(sync.started_at);
+  if (!Number.isFinite(startedMs)) return false;
+  return Date.now() - startedMs < STALE_RUNNING_SYNC_MS;
+}
 
 export function App() {
   const [isDark, setIsDark] = useState<boolean>(() =>
@@ -80,6 +89,9 @@ export function App() {
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
   const [backgroundSyncPolls, setBackgroundSyncPolls] = useState(0);
+
+  const overviewCacheRef = useRef<Map<string, OverviewResponse>>(new Map());
+  const wasBackgroundRunningRef = useRef(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [selectedProject, setSelectedProject] = useState<ProjectOverview | null>(null);
@@ -154,47 +166,101 @@ export function App() {
     void checkAuth();
   }, [checkAuth]);
 
-  const loadData = useCallback(async () => {
-    if (!authState.authenticated) return;
-    setLoading(true);
-    try {
-      const [overviewRes, settingsRes] = await Promise.all([
-        fetch(`/api/overview?days=${days}&source=${source}`),
-        fetch("/api/settings"),
-      ]);
-      if (overviewRes.status === 401 || settingsRes.status === 401) {
-        setAuthState((prev) => ({
-          ...prev,
-          checked: true,
-          authRequired: true,
-          authenticated: false,
-        }));
-        return;
-      }
-      const [overviewData, settingsData] = (await Promise.all([
-        overviewRes.json(),
-        settingsRes.json(),
-      ])) as [OverviewResponse, SettingsResponse];
-      setOverview(overviewData);
-      setSettings(settingsData);
-    } catch {
-      showToast("Failed to load dashboard data", "error");
-    } finally {
-      setLoading(false);
-    }
-  }, [authState.authenticated, days, source, showToast]);
+  const handleUnauthorized = useCallback(() => {
+    overviewCacheRef.current.clear();
+    setAuthState((prev) => ({
+      ...prev,
+      checked: true,
+      authRequired: true,
+      authenticated: false,
+    }));
+  }, []);
 
+  const loadSettings = useCallback(async (): Promise<SettingsResponse | null> => {
+    if (!authState.authenticated) return null;
+    try {
+      const res = await fetch("/api/settings");
+      if (res.status === 401) {
+        handleUnauthorized();
+        return null;
+      }
+      const data = (await res.json()) as SettingsResponse;
+      setSettings(data);
+      return data;
+    } catch {
+      showToast("Failed to load settings", "error");
+      return null;
+    }
+  }, [authState.authenticated, handleUnauthorized, showToast]);
+
+  const loadOverview = useCallback(
+    async (bypassCache = false) => {
+      if (!authState.authenticated) return;
+      const cacheKey = `${days}:${source}`;
+      if (!bypassCache) {
+        const cached = overviewCacheRef.current.get(cacheKey);
+        if (cached) {
+          setOverview(cached);
+          setLoading(false);
+          return;
+        }
+      }
+
+      setLoading(true);
+      try {
+        const res = await fetch(`/api/overview?days=${days}&source=${source}`);
+        if (res.status === 401) {
+          handleUnauthorized();
+          return;
+        }
+        const data = (await res.json()) as OverviewResponse;
+        overviewCacheRef.current.set(cacheKey, data);
+        setOverview(data);
+      } catch {
+        showToast("Failed to load dashboard data", "error");
+      } finally {
+        setLoading(false);
+      }
+    },
+    [authState.authenticated, days, source, handleUnauthorized, showToast]
+  );
+
+  const reloadAllData = useCallback(async () => {
+    overviewCacheRef.current.clear();
+    await Promise.all([loadOverview(true), loadSettings()]);
+  }, [loadOverview, loadSettings]);
+
+  // Load settings once when authenticated (not on every days/source toggle)
   useEffect(() => {
     if (authState.checked && authState.authenticated) {
-      void loadData();
+      void loadSettings();
     }
-  }, [authState.checked, authState.authenticated, loadData]);
+  }, [authState.checked, authState.authenticated, loadSettings]);
 
-  // Auto-refresh while a post-OAuth background sync is running
+  // Load overview when authenticated or when period/source changes (served from cache if seen)
+  useEffect(() => {
+    if (authState.checked && authState.authenticated) {
+      void loadOverview(false);
+    }
+  }, [authState.checked, authState.authenticated, loadOverview]);
+
+  // Poll lightweight /api/settings while a post-OAuth background sync is running;
+  // only refresh /api/overview once the background sync finishes.
   useEffect(() => {
     if (!authState.authenticated) return;
-    const isRunning = settings?.latestSync?.status === "running";
+    const isRunning = isActivelyRunningSync(settings?.latestSync);
     const hasProjects = (overview?.projects.length ?? 0) > 0;
+
+    if (isRunning) {
+      wasBackgroundRunningRef.current = true;
+    } else if (wasBackgroundRunningRef.current) {
+      wasBackgroundRunningRef.current = false;
+      overviewCacheRef.current.clear();
+      void loadOverview(true);
+      if (backgroundSyncPolls > 0) setBackgroundSyncPolls(0);
+      return;
+    }
+
     if (!isRunning && (hasProjects || backgroundSyncPolls <= 0)) {
       if (backgroundSyncPolls > 0) setBackgroundSyncPolls(0);
       return;
@@ -202,16 +268,17 @@ export function App() {
 
     const timer = setTimeout(() => {
       setBackgroundSyncPolls((n) => (n > 0 ? n - 1 : 0));
-      void loadData();
+      void loadSettings();
     }, 2500);
 
     return () => clearTimeout(timer);
   }, [
     authState.authenticated,
-    settings?.latestSync?.status,
+    settings?.latestSync,
     overview?.projects.length,
     backgroundSyncPolls,
-    loadData,
+    loadSettings,
+    loadOverview,
   ]);
 
   const handleLogin = async (e: React.FormEvent) => {
@@ -232,6 +299,7 @@ export function App() {
 
   const handleLogout = async () => {
     await fetch("/api/auth/logout", { method: "POST" });
+    overviewCacheRef.current.clear();
     setAuthState((prev) => ({
       ...prev,
       checked: true,
@@ -246,21 +314,31 @@ export function App() {
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ days: 95 }),
+        body: JSON.stringify({ days: 14, force: false }),
       });
-      const data = (await res.json()) as {
-        status?: string;
-        gscSitesSynced?: number;
-        bingSitesSynced?: number;
-        errors?: string[];
-      };
-      await loadData();
+      const data = (await res.json()) as SyncResponse;
+      if (data.status === "skipped") {
+        if (data.reason === "already_running") {
+          showToast("Sync is already running in the background");
+        } else if (data.reason === "no_integrations") {
+          showToast("Connect Google Search Console or Bing in Settings first", "error");
+        } else {
+          showToast("Already up to date (synced recently)");
+        }
+        return;
+      }
+
+      await reloadAllData();
       if (data.status === "error") {
         showToast(data.errors?.[0] || "Failed to sync data", "error");
       } else {
-        showToast(
-          `Synced Google (${data.gscSitesSynced ?? 0}), Bing (${data.bingSitesSynced ?? 0})`
-        );
+        const bingNote =
+          data.bingSitesSkipped && data.bingSitesSkipped > 0
+            ? `${data.bingSitesSynced} (${data.bingSitesSkipped} fresh)`
+            : `${data.bingSitesSynced}`;
+        const rowNote =
+          data.rowsUpserted > 0 ? `${data.rowsUpserted} updated rows` : "no changes";
+        showToast(`Synced Google (${data.gscSitesSynced}), Bing (${bingNote}) · ${rowNote}`);
       }
     } catch {
       showToast("Sync error", "error");
@@ -273,7 +351,7 @@ export function App() {
     setSyncing(true);
     try {
       await fetch("/api/demo/seed", { method: "POST" });
-      await loadData();
+      await reloadAllData();
       showToast("Loaded 8 demo projects");
     } finally {
       setSyncing(false);
@@ -936,7 +1014,7 @@ export function App() {
         open={settingsOpen}
         settings={settings}
         onClose={() => setSettingsOpen(false)}
-        onChanged={loadData}
+        onChanged={reloadAllData}
         onToast={showToast}
       />
 

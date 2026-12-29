@@ -11,7 +11,7 @@ import {
 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { formatRelativeTime } from "../lib/format";
-import type { ManagedProject, SettingsResponse } from "../types";
+import type { ManagedProject, SettingsResponse, SyncResponse } from "../types";
 
 interface SettingsModalProps {
   open: boolean;
@@ -171,28 +171,37 @@ export function SettingsModal({
     onToast("Project name updated");
   };
 
-  const handleSync = async (days: number) => {
-    setBusyAction(`sync-${days}`);
+  const handleSync = async (days: number, force: boolean) => {
+    setBusyAction(`sync-${days}-${force ? "force" : "smart"}`);
     try {
       const res = await fetch("/api/sync", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ days }),
+        body: JSON.stringify({ days, force }),
       });
-      const data = (await res.json()) as {
-        status?: string;
-        gscSitesSynced?: number;
-        bingSitesSynced?: number;
-        rowsUpserted?: number;
-        errors?: string[];
-      };
+      const data = (await res.json()) as SyncResponse;
+      if (data.status === "skipped") {
+        if (data.reason === "already_running") {
+          onToast("Sync is already running in the background");
+        } else if (data.reason === "no_integrations") {
+          onToast("Connect Google Search Console or Bing first", "error");
+        } else {
+          onToast("Already up to date (use Force Backfill 95d to override)");
+        }
+        return;
+      }
+
       await onChanged();
       if (data.status === "error") {
         onToast(data.errors?.[0] || "Sync failed", "error");
       } else {
-        onToast(
-          `Synced GSC (${data.gscSitesSynced ?? 0}), Bing (${data.bingSitesSynced ?? 0}), ${data.rowsUpserted ?? 0} rows`
-        );
+        const bingNote =
+          data.bingSitesSkipped && data.bingSitesSkipped > 0
+            ? `${data.bingSitesSynced} (${data.bingSitesSkipped} fresh)`
+            : `${data.bingSitesSynced}`;
+        const rowNote =
+          data.rowsUpserted > 0 ? `${data.rowsUpserted} updated rows` : "no changes";
+        onToast(`Synced GSC (${data.gscSitesSynced}), Bing (${bingNote}) · ${rowNote}`);
       }
     } catch {
       onToast("Network error during sync", "error");
@@ -526,29 +535,31 @@ export function SettingsModal({
                     Scheduled Sync
                   </h3>
                   <p className="mt-0.5 text-xs text-zinc-500 dark:text-zinc-400">
-                    Cloudflare Cron runs daily at 06:00 UTC (last 14 days).
+                    Cloudflare Cron runs daily at 06:00 UTC (incremental, writes changed rows only).
                   </p>
                 </div>
                 <div className="flex gap-2">
                   <button
                     type="button"
-                    onClick={() => handleSync(30)}
+                    onClick={() => handleSync(30, false)}
                     disabled={Boolean(busyAction)}
                     className="inline-flex items-center gap-1.5 rounded-md bg-zinc-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-zinc-800 disabled:opacity-40 dark:bg-white dark:text-zinc-950 dark:hover:bg-zinc-200"
                   >
                     <RefreshCw
-                      className={`h-3.5 w-3.5 ${busyAction === "sync-30" ? "animate-spin" : ""}`}
+                      className={`h-3.5 w-3.5 ${busyAction === "sync-30-smart" ? "animate-spin" : ""}`}
                     />
-                    Sync 30d
+                    Smart Sync
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleSync(95)}
+                    onClick={() => handleSync(95, true)}
                     disabled={Boolean(busyAction)}
                     className="inline-flex items-center gap-1.5 rounded-md border border-zinc-200 px-3 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 dark:border-zinc-700 dark:text-zinc-300 dark:hover:bg-zinc-800"
                   >
-                    <Database className="h-3.5 w-3.5" />
-                    Backfill 95d
+                    <Database
+                      className={`h-3.5 w-3.5 ${busyAction === "sync-95-force" ? "animate-pulse" : ""}`}
+                    />
+                    Force Backfill 95d
                   </button>
                 </div>
               </div>

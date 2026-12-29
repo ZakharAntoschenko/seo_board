@@ -163,30 +163,28 @@ export async function buildPortfolioOverview(
 ): Promise<OverviewResponse> {
   const safeDays = Math.min(Math.max(days, 7), 180);
 
-  const projectsRes = await db
-    .prepare(
+  const [projectsBatch, latestBatch] = await db.batch([
+    db.prepare(
       `SELECT id, domain, display_name, gsc_site_url, bing_site_url, is_demo
        FROM projects
        WHERE is_active = 1
        ORDER BY display_name ASC`
-    )
-    .all<ProjectRow>();
-  const activeProjects = projectsRes.results;
-  const hasDemoData = activeProjects.some((p) => p.is_demo === 1);
-
-  const latestBySourceRes = await db
-    .prepare(
+    ),
+    db.prepare(
       `SELECT m.source, MAX(m.date) AS max_date
        FROM daily_metrics m
        INNER JOIN projects p ON p.id = m.project_id
        WHERE p.is_active = 1
        GROUP BY m.source`
-    )
-    .all<{ source: "gsc" | "bing"; max_date: string | null }>();
+    ),
+  ]);
+
+  const activeProjects = projectsBatch.results as ProjectRow[];
+  const hasDemoData = activeProjects.some((p) => p.is_demo === 1);
 
   let gscLatestDate: string | null = null;
   let bingLatestDate: string | null = null;
-  for (const r of latestBySourceRes.results) {
+  for (const r of latestBatch.results as Array<{ source: "gsc" | "bing"; max_date: string | null }>) {
     if (r.source === "gsc") gscLatestDate = r.max_date;
     if (r.source === "bing") bingLatestDate = r.max_date;
   }
@@ -226,15 +224,22 @@ export async function buildPortfolioOverview(
   const queryMinDate = [prevStartDate, gscPrevStart, bingPrevStart].sort()[0];
   const dates = enumerateDatesUTC(startDate, endDate);
 
-  const metricsRes = await db
-    .prepare(
-      `SELECT m.project_id, m.source, m.date, m.clicks, m.impressions, m.position
-       FROM daily_metrics m
-       INNER JOIN projects p ON p.id = m.project_id
-       WHERE p.is_active = 1 AND m.date >= ? AND m.date <= ?`
-    )
-    .bind(queryMinDate, endDate)
-    .all<MetricRow>();
+  const hasAnyMetrics =
+    activeProjects.length > 0 && (gscLatestDate !== null || bingLatestDate !== null);
+
+  const metricRows: MetricRow[] = hasAnyMetrics
+    ? (
+        await db
+          .prepare(
+            `SELECT m.project_id, m.source, m.date, m.clicks, m.impressions, m.position
+             FROM daily_metrics m
+             INNER JOIN projects p ON p.id = m.project_id
+             WHERE p.is_active = 1 AND m.date >= ? AND m.date <= ?`
+          )
+          .bind(queryMinDate, endDate)
+          .all<MetricRow>()
+      ).results
+    : [];
 
   const curSelected = new Map<string, AggBucket>();
   const prevSelected = new Map<string, AggBucket>();
@@ -289,7 +294,7 @@ export async function buildPortfolioOverview(
     projectDaily.set(p.id, map);
   }
 
-  for (const row of metricsRes.results) {
+  for (const row of metricRows) {
     const matchesSource = source === "all" || row.source === source;
 
     // 1. Daily chart series (strictly within the shared chart window [startDate, endDate])

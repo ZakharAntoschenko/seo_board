@@ -15,14 +15,16 @@ import {
   deleteSetting,
   getGoogleTokens,
   parseAllowedEmails,
-  resolveBingApiKey,
+  parseGoogleTokensFromMap,
+  resolveBingApiKeyFromMap,
   resolveGoogleClientConfig,
+  resolveGoogleClientConfigFromMap,
   saveGoogleTokens,
   setSecretSetting,
   setSetting,
   type RuntimeSecrets,
 } from "./lib/settings";
-import { syncAllSources } from "./lib/sync";
+import { linkDiscoveredBingSites, syncAllSources } from "./lib/sync";
 
 const SESSION_COOKIE = "seoboard_session";
 const OAUTH_STATE_COOKIE = "seoboard_oauth_state";
@@ -135,14 +137,17 @@ const app = new Hono<{ Bindings: Env }>();
 app.get("/api/auth/status", async (c) => {
   const secrets = getSecrets(c.env);
   const cookieVal = getCookie(c, SESSION_COOKIE);
-  const [session, googleClient] = await Promise.all([
-    evaluateSession(cookieVal, secrets),
-    resolveGoogleClientConfig(c.env.DB, secrets),
-  ]);
+  const session = await evaluateSession(cookieVal, secrets);
+
+  let googleClientConfigured = Boolean(secrets.GOOGLE_CLIENT_ID && secrets.GOOGLE_CLIENT_SECRET);
+  if (!googleClientConfigured && session.googleSsoEnabled && !session.authenticated) {
+    const googleClient = await resolveGoogleClientConfig(c.env.DB, secrets);
+    googleClientConfigured = Boolean(googleClient.clientId && googleClient.clientSecret);
+  }
 
   return c.json({
     ...session,
-    googleClientConfigured: Boolean(googleClient.clientId && googleClient.clientSecret),
+    googleClientConfigured,
     redirectUri: `${new URL(c.req.url).origin}/auth/google/callback`,
   });
 });
@@ -202,13 +207,27 @@ app.get("/api/overview", async (c) => {
 // Integrations status & settings
 app.get("/api/settings", async (c) => {
   const secrets = getSecrets(c.env);
-  const [googleClient, googleTokens, bing, latestSync, syncLogsRes] = await Promise.all([
-    resolveGoogleClientConfig(c.env.DB, secrets),
-    getGoogleTokens(c.env.DB, secrets.APP_SECRET),
-    resolveBingApiKey(c.env.DB, secrets),
-    c.env.DB.prepare("SELECT * FROM sync_logs ORDER BY id DESC LIMIT 1").first(),
-    c.env.DB.prepare("SELECT * FROM sync_logs ORDER BY id DESC LIMIT 10").all(),
+  const [settingsBatch, syncLogsBatch] = await c.env.DB.batch([
+    c.env.DB.prepare(
+      `SELECT key, value FROM settings
+       WHERE key IN ('google_client_id', 'google_client_secret', 'google_oauth_tokens', 'bing_api_key')`
+    ),
+    c.env.DB.prepare("SELECT * FROM sync_logs ORDER BY id DESC LIMIT 10"),
   ]);
+
+  const settingsMap = new Map<string, string>();
+  for (const row of settingsBatch.results as Array<{ key: string; value: string }>) {
+    settingsMap.set(row.key, row.value);
+  }
+
+  const [googleClient, googleTokens, bing] = await Promise.all([
+    resolveGoogleClientConfigFromMap(settingsMap, secrets),
+    parseGoogleTokensFromMap(settingsMap, secrets.APP_SECRET),
+    resolveBingApiKeyFromMap(settingsMap, secrets),
+  ]);
+
+  const syncLogs = syncLogsBatch.results;
+  const latestSync = syncLogs[0] ?? null;
 
   const origin = new URL(c.req.url).origin;
   const maskedBing = bing.apiKey
@@ -232,7 +251,7 @@ app.get("/api/settings", async (c) => {
       maskedKey: maskedBing,
     },
     latestSync,
-    syncLogs: syncLogsRes.results,
+    syncLogs,
   });
 });
 
@@ -272,6 +291,7 @@ app.post("/api/settings/bing", async (c) => {
   try {
     const sites = await fetchBingSites(apiKey);
     await setSecretSetting(c.env.DB, "bing_api_key", apiKey, secrets.APP_SECRET);
+    await linkDiscoveredBingSites(c.env.DB, sites);
     return c.json({ ok: true, sitesFound: sites.length });
   } catch (err) {
     return c.json(
@@ -429,7 +449,7 @@ app.get("/auth/google/callback", async (c) => {
         if (result.hasGscScope && result.tokens.refreshToken) {
           await saveGoogleTokens(c.env.DB, result.tokens, secrets.APP_SECRET);
           c.executionCtx.waitUntil(
-            syncAllSources(c.env.DB, secrets, "manual", 95).catch((err) => {
+            syncAllSources(c.env.DB, secrets, "manual", 95, { force: true }).catch((err) => {
               console.error(
                 JSON.stringify({
                   message: "post-sso initial sync failed",
@@ -465,7 +485,7 @@ app.get("/auth/google/callback", async (c) => {
 
     // Kick off initial sync in the background after redirect
     c.executionCtx.waitUntil(
-      syncAllSources(c.env.DB, secrets, "manual", 95).catch((err) => {
+      syncAllSources(c.env.DB, secrets, "manual", 95, { force: true }).catch((err) => {
         console.error(
           JSON.stringify({
             message: "post-oauth sync failed",
@@ -483,12 +503,19 @@ app.get("/auth/google/callback", async (c) => {
   }
 });
 
-// Trigger manual sync
+// Trigger manual sync (incremental by default; pass force: true for full backfill)
 app.post("/api/sync", async (c) => {
   const secrets = getSecrets(c.env);
-  const body = await c.req.json<{ days?: number }>().catch(() => ({ days: 95 }));
-  const days = typeof body.days === "number" && body.days >= 7 && body.days <= 180 ? body.days : 95;
-  const result = await syncAllSources(c.env.DB, secrets, "manual", days);
+  const body = await c.req
+    .json<{ days?: number; force?: boolean }>()
+    .catch(() => ({ days: undefined, force: false }));
+  const force = body.force === true;
+  const defaultDays = force ? 95 : 14;
+  const days =
+    typeof body.days === "number" && body.days >= 7 && body.days <= 180
+      ? body.days
+      : defaultDays;
+  const result = await syncAllSources(c.env.DB, secrets, "manual", days, { force });
   return c.json(result);
 });
 
@@ -535,6 +562,15 @@ app.patch("/api/projects/:id", async (c) => {
   const nextGsc = body.gscSiteUrl !== undefined ? body.gscSiteUrl : existing.gsc_site_url;
   const nextBing = body.bingSiteUrl !== undefined ? body.bingSiteUrl : existing.bing_site_url;
 
+  if (
+    nextName === existing.display_name &&
+    nextActive === existing.is_active &&
+    nextGsc === existing.gsc_site_url &&
+    nextBing === existing.bing_site_url
+  ) {
+    return c.json({ ok: true, changed: false });
+  }
+
   await c.env.DB.prepare(
     `UPDATE projects
      SET display_name = ?, is_active = ?, gsc_site_url = ?, bing_site_url = ?, updated_at = ?
@@ -543,7 +579,7 @@ app.patch("/api/projects/:id", async (c) => {
     .bind(nextName, nextActive, nextGsc, nextBing, new Date().toISOString(), id)
     .run();
 
-  return c.json({ ok: true });
+  return c.json({ ok: true, changed: true });
 });
 
 app.delete("/api/projects/:id", async (c) => {

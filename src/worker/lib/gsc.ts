@@ -1,6 +1,7 @@
 import {
   getGoogleTokens,
   resolveGoogleClientConfig,
+  resolveGoogleClientConfigFromMap,
   saveGoogleTokens,
   type GoogleTokens,
   type RuntimeSecrets,
@@ -118,9 +119,16 @@ export async function exchangeGoogleCode(params: {
 
 export async function getValidGoogleAccessToken(
   db: D1Database,
-  secrets: RuntimeSecrets
+  secrets: RuntimeSecrets,
+  prefetched?: {
+    tokens?: GoogleTokens | null;
+    settingsMap?: Map<string, string>;
+  }
 ): Promise<string | null> {
-  const tokens = await getGoogleTokens(db, secrets.APP_SECRET);
+  const tokens =
+    prefetched && "tokens" in prefetched
+      ? (prefetched.tokens ?? null)
+      : await getGoogleTokens(db, secrets.APP_SECRET);
   if (!tokens) return null;
 
   // Return cached token if still valid for > 2 minutes
@@ -128,7 +136,9 @@ export async function getValidGoogleAccessToken(
     return tokens.accessToken;
   }
 
-  const clientConfig = await resolveGoogleClientConfig(db, secrets);
+  const clientConfig = prefetched?.settingsMap
+    ? await resolveGoogleClientConfigFromMap(prefetched.settingsMap, secrets)
+    : await resolveGoogleClientConfig(db, secrets);
   if (!clientConfig.clientId || !clientConfig.clientSecret) {
     throw new Error("Google OAuth Client ID/Secret missing while refreshing token");
   }
