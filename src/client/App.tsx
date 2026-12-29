@@ -248,7 +248,8 @@ export function App() {
   // only refresh /api/overview once the background sync finishes.
   useEffect(() => {
     if (!authState.authenticated) return;
-    const isRunning = isActivelyRunningSync(settings?.latestSync);
+    const latestSync = settings?.latestSync;
+    const isRunning = isActivelyRunningSync(latestSync);
     const hasProjects = (overview?.projects.length ?? 0) > 0;
 
     if (isRunning) {
@@ -258,6 +259,18 @@ export function App() {
       overviewCacheRef.current.clear();
       void loadOverview(true);
       if (backgroundSyncPolls > 0) setBackgroundSyncPolls(0);
+      return;
+    } else if (
+      backgroundSyncPolls > 0 &&
+      !hasProjects &&
+      latestSync &&
+      (latestSync.status === "success" || latestSync.status === "partial") &&
+      latestSync.gsc_sites_synced + latestSync.bing_sites_synced > 0
+    ) {
+      // Background sync finished before our first poll observed 'running'
+      overviewCacheRef.current.clear();
+      void loadOverview(true);
+      setBackgroundSyncPolls(0);
       return;
     }
 

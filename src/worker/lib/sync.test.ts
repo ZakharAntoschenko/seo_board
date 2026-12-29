@@ -139,6 +139,38 @@ describe("shouldSkipBingProject", () => {
       })
     ).toBe(false);
   });
+
+  it("handles zero-traffic sites without metrics based on whether Bing was checked after linking", () => {
+    const twoHoursAgo = new Date(nowMs - 2 * 60 * 60 * 1000).toISOString();
+    const threeHoursAgo = new Date(nowMs - 3 * 60 * 60 * 1000).toISOString();
+    const oneHourAgo = new Date(nowMs - 1 * 60 * 60 * 1000).toISOString();
+
+    // Linked 3h ago, Bing checked 2h ago -> already checked and returned 0 rows -> skip on manual
+    expect(
+      shouldSkipBingProject({
+        yesterdayUtc: "2026-12-28",
+        existingMaxDate: null,
+        bingCheckedAt: twoHoursAgo,
+        projectUpdatedAt: threeHoursAgo,
+        nowMs,
+        triggerType: "manual",
+        force: false,
+      })
+    ).toBe(true);
+
+    // Linked 1h ago (AFTER Bing was checked 2h ago) -> newly linked -> do NOT skip
+    expect(
+      shouldSkipBingProject({
+        yesterdayUtc: "2026-12-28",
+        existingMaxDate: null,
+        bingCheckedAt: twoHoursAgo,
+        projectUpdatedAt: oneHourAgo,
+        nowMs,
+        triggerType: "manual",
+        force: false,
+      })
+    ).toBe(false);
+  });
 });
 
 describe("shouldRunSiteDiscovery", () => {

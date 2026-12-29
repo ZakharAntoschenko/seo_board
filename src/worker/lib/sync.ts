@@ -45,6 +45,7 @@ interface ExistingProjectRow {
   bing_site_url: string | null;
   is_active: number;
   is_demo: number;
+  updated_at: string;
 }
 
 interface LatestSyncLogRow {
@@ -134,20 +135,29 @@ export function shouldSkipBingProject(params: {
   yesterdayUtc: string;
   existingMaxDate: string | null;
   bingCheckedAt: string | null | undefined;
+  projectUpdatedAt?: string | null;
   nowMs: number;
   triggerType: "manual" | "cron";
   force: boolean;
 }): boolean {
-  if (params.force || !params.existingMaxDate) {
+  if (params.force) {
     return false;
   }
-  if (params.existingMaxDate >= params.yesterdayUtc) {
+  if (params.existingMaxDate && params.existingMaxDate >= params.yesterdayUtc) {
     return true;
   }
   if (
     params.triggerType === "manual" &&
     isTimestampWithin(params.bingCheckedAt, params.nowMs, BING_RECHECK_TTL_MS)
   ) {
+    // If the site has no metrics yet (e.g. brand-new vs zero-traffic site), only skip if
+    // Bing was already checked AFTER this project was last linked/updated.
+    if (!params.existingMaxDate) {
+      if (!params.projectUpdatedAt || !params.bingCheckedAt) return false;
+      const checkedMs = Date.parse(params.bingCheckedAt);
+      const updatedMs = Date.parse(params.projectUpdatedAt);
+      return Number.isFinite(checkedMs) && Number.isFinite(updatedMs) && checkedMs >= updatedMs;
+    }
     return true;
   }
   return false;
@@ -234,6 +244,7 @@ async function linkDiscoveredSites(
       statements.push(updateStmt.bind(siteUrl, now, existing.id));
       existing[field] = siteUrl;
       existing.is_demo = 0;
+      existing.updated_at = now;
     } else {
       const id = crypto.randomUUID();
       const displayName = displayNameFromDomain(domain);
@@ -250,6 +261,7 @@ async function linkDiscoveredSites(
         bing_site_url: bingSiteUrl,
         is_active: 1,
         is_demo: 0,
+        updated_at: now,
       });
     }
   }
@@ -263,21 +275,22 @@ async function linkDiscoveredSites(
 /**
  * Links already-fetched Bing sites (e.g. from key verification) into `projects`
  * without making an extra Bing API call and without writing unchanged rows.
+ * Also records `bingDiscoveryAt` in `sync_meta` so an immediate follow-up sync
+ * does not redundantly call `GetUserSites` again.
  */
 export async function linkDiscoveredBingSites(
   db: D1Database,
   bingSites: BingSiteEntry[]
 ): Promise<number> {
-  if (bingSites.length === 0) return 0;
-
-  const projectsRes = await db
-    .prepare(
-      "SELECT id, domain, display_name, gsc_site_url, bing_site_url, is_active, is_demo FROM projects"
-    )
-    .all<ExistingProjectRow>();
+  const [projectsBatch, metaBatch] = await db.batch([
+    db.prepare(
+      "SELECT id, domain, display_name, gsc_site_url, bing_site_url, is_active, is_demo, updated_at FROM projects"
+    ),
+    db.prepare("SELECT value FROM settings WHERE key = 'sync_meta'"),
+  ]);
 
   const projectsByDomain = new Map<string, ExistingProjectRow>();
-  for (const row of projectsRes.results) {
+  for (const row of projectsBatch.results as ExistingProjectRow[]) {
     projectsByDomain.set(row.domain, row);
   }
 
@@ -290,7 +303,23 @@ export async function linkDiscoveredBingSites(
     entries.push({ domain, siteUrl: site.Url });
   }
 
-  return linkDiscoveredSites(db, projectsByDomain, "bing_site_url", entries);
+  const changed = await linkDiscoveredSites(db, projectsByDomain, "bing_site_url", entries);
+
+  const now = new Date().toISOString();
+  const metaRow = (metaBatch.results as Array<{ value: string }>)[0];
+  const syncMeta = parseSyncMeta(metaRow?.value);
+  syncMeta.bingDiscoveryAt = now;
+  await db
+    .prepare(
+      `INSERT INTO settings (key, value, updated_at)
+       VALUES ('sync_meta', ?, ?)
+       ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+       WHERE settings.value != excluded.value`
+    )
+    .bind(JSON.stringify(syncMeta), now)
+    .run();
+
+  return changed;
 }
 
 async function upsertChangedMetrics(
@@ -372,7 +401,7 @@ export async function syncAllSources(
       "SELECT id, status, started_at, finished_at FROM sync_logs ORDER BY id DESC LIMIT 1"
     ),
     db.prepare(
-      "SELECT id, domain, display_name, gsc_site_url, bing_site_url, is_active, is_demo FROM projects"
+      "SELECT id, domain, display_name, gsc_site_url, bing_site_url, is_active, is_demo, updated_at FROM projects"
     ),
     db.prepare(
       "SELECT project_id, source, MIN(date) AS min_date, MAX(date) AS max_date FROM daily_metrics GROUP BY project_id, source"
@@ -448,21 +477,26 @@ export async function syncAllSources(
   const bingSiteCountBefore = activeRealBefore.filter((p) => p.bing_site_url).length;
   const syncMeta = parseSyncMeta(settingsMap.get("sync_meta"));
 
-  // 3. Respect manual cooldown unless forced or there are unsynced sites waiting for initial data
+  // 3. Respect manual cooldown unless forced or there are newly linked unsynced projects
   if (triggerType === "manual" && !force) {
     const needsInitialDiscovery =
       (hasGscConfig && gscSiteCountBefore === 0) ||
       (hasBingConfig && bingSiteCountBefore === 0);
-    const hasUnsyncedProject = activeRealBefore.some(
-      (p) =>
+    const latestSyncStartedMs = latestLog ? Date.parse(latestLog.started_at) : NaN;
+    const hasNewlyLinkedUnsyncedProject = activeRealBefore.some((p) => {
+      const missingMetric =
         (hasGscConfig && p.gsc_site_url && !coverageMap.has(`${p.id}:gsc`)) ||
-        (hasBingConfig && p.bing_site_url && !coverageMap.has(`${p.id}:bing`))
-    );
+        (hasBingConfig && p.bing_site_url && !coverageMap.has(`${p.id}:bing`));
+      if (!missingMetric) return false;
+      if (!Number.isFinite(latestSyncStartedMs)) return true;
+      const updatedMs = Date.parse(p.updated_at);
+      return !Number.isFinite(updatedMs) || updatedMs > latestSyncStartedMs;
+    });
     const recentlyFinished =
       latestLog?.status === "success" &&
       isTimestampWithin(latestLog.finished_at ?? latestLog.started_at, nowMs, MANUAL_SYNC_COOLDOWN_MS);
 
-    if (!needsInitialDiscovery && !hasUnsyncedProject && recentlyFinished) {
+    if (!needsInitialDiscovery && !hasNewlyLinkedUnsyncedProject && recentlyFinished) {
       return {
         status: "skipped",
         reason: "recently_synced",
@@ -508,6 +542,7 @@ export async function syncAllSources(
         yesterdayUtc,
         existingMaxDate: cov?.max_date ?? null,
         bingCheckedAt: syncMeta.bingCheckedAt,
+        projectUpdatedAt: p.updated_at,
         nowMs,
         triggerType,
         force,
@@ -559,209 +594,231 @@ export async function syncAllSources(
   let syncMetaDirty = false;
   let bingCheckedAny = false;
 
-  // Obtain Google access token lazily (only if we actually need to call GSC)
-  let gscToken: string | null = null;
-  if (hasGscConfig && (runGscDiscovery || willCallGscStats)) {
-    try {
-      gscToken = await getValidGoogleAccessToken(db, secrets, {
-        tokens: googleTokens,
-        settingsMap,
-      });
-    } catch (err) {
-      errors.push(`Google auth: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  // 4. Discover & link GSC properties (only when needed; diffed in memory for 0 no-op writes)
-  if (gscToken && runGscDiscovery) {
-    try {
-      const gscSites = await fetchGscSites(gscToken);
-      // Prefer sc-domain: > https:// > http:// when multiple properties share a domain
-      const priority = (url: string) =>
-        url.startsWith("sc-domain:") ? 0 : url.startsWith("https://") ? 1 : 2;
-      const sorted = [...gscSites].sort((a, b) => priority(a.siteUrl) - priority(b.siteUrl));
-      const seenDomains = new Set<string>();
-      const entries: Array<{ domain: string; siteUrl: string }> = [];
-      for (const site of sorted) {
-        const domain = normalizeDomain(site.siteUrl);
-        if (!domain || seenDomains.has(domain)) continue;
-        seenDomains.add(domain);
-        entries.push({ domain, siteUrl: site.siteUrl });
-      }
-      projectChanges += await linkDiscoveredSites(db, projectsByDomain, "gsc_site_url", entries);
-      syncMeta.gscDiscoveryAt = new Date().toISOString();
-      syncMetaDirty = true;
-    } catch (err) {
-      errors.push(`GSC sites: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  // 5. Discover & link Bing properties (only when needed; diffed in memory for 0 no-op writes)
-  if (bingKey && runBingDiscovery) {
-    try {
-      const bingSites = await fetchBingSites(bingKey);
-      const seenDomains = new Set<string>();
-      const entries: Array<{ domain: string; siteUrl: string }> = [];
-      for (const site of bingSites) {
-        const domain = normalizeDomain(site.Url);
-        if (!domain || seenDomains.has(domain)) continue;
-        seenDomains.add(domain);
-        entries.push({ domain, siteUrl: site.Url });
-      }
-      projectChanges += await linkDiscoveredSites(db, projectsByDomain, "bing_site_url", entries);
-      syncMeta.bingDiscoveryAt = new Date().toISOString();
-      syncMetaDirty = true;
-    } catch (err) {
-      errors.push(`Bing sites: ${err instanceof Error ? err.message : String(err)}`);
-    }
-  }
-
-  // 6. Pull metrics for active non-demo projects using incremental windows & diff-before-write
-  const activeRealProjects = Array.from(projectsByDomain.values()).filter(
-    (p) => p.is_active === 1 && p.is_demo === 0
-  );
-
-  for (const project of activeRealProjects) {
-    if (gscToken && project.gsc_site_url) {
+  try {
+    // Obtain Google access token lazily (only if we actually need to call GSC)
+    let gscToken: string | null = null;
+    if (hasGscConfig && (runGscDiscovery || willCallGscStats)) {
       try {
-        const cov = coverageMap.get(`${project.id}:gsc`);
-        const range = computeGscFetchRange({
-          today,
-          lookbackDays,
-          existingMaxDate: cov?.max_date ?? null,
-          force,
+        gscToken = await getValidGoogleAccessToken(db, secrets, {
+          tokens: googleTokens,
+          settingsMap,
         });
-        const points = await fetchGscDailyStats(
-          gscToken,
-          project.gsc_site_url,
-          range.startDate,
-          range.endDate
-        );
-        rowsUpserted += await upsertChangedMetrics(
-          db,
-          project.id,
-          "gsc",
-          points,
-          Boolean(cov)
-        );
-        gscSitesSynced += 1;
       } catch (err) {
-        errors.push(
-          `GSC ${project.domain}: ${err instanceof Error ? err.message : String(err)}`
-        );
+        errors.push(`Google auth: ${err instanceof Error ? err.message : String(err)}`);
       }
     }
 
-    if (bingKey && project.bing_site_url) {
-      const cov = coverageMap.get(`${project.id}:bing`);
-      const skipBing = shouldSkipBingProject({
-        yesterdayUtc,
-        existingMaxDate: cov?.max_date ?? null,
-        bingCheckedAt: syncMeta.bingCheckedAt,
-        nowMs,
-        triggerType,
-        force,
-      });
+    // 4. Discover & link GSC properties (only when needed; diffed in memory for 0 no-op writes)
+    if (gscToken && runGscDiscovery) {
+      try {
+        const gscSites = await fetchGscSites(gscToken);
+        // Prefer sc-domain: > https:// > http:// when multiple properties share a domain
+        const priority = (url: string) =>
+          url.startsWith("sc-domain:") ? 0 : url.startsWith("https://") ? 1 : 2;
+        const sorted = [...gscSites].sort((a, b) => priority(a.siteUrl) - priority(b.siteUrl));
+        const seenDomains = new Set<string>();
+        const entries: Array<{ domain: string; siteUrl: string }> = [];
+        for (const site of sorted) {
+          const domain = normalizeDomain(site.siteUrl);
+          if (!domain || seenDomains.has(domain)) continue;
+          seenDomains.add(domain);
+          entries.push({ domain, siteUrl: site.siteUrl });
+        }
+        projectChanges += await linkDiscoveredSites(db, projectsByDomain, "gsc_site_url", entries);
+        syncMeta.gscDiscoveryAt = new Date().toISOString();
+        syncMetaDirty = true;
+      } catch (err) {
+        errors.push(`GSC sites: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
 
-      if (skipBing) {
-        bingSitesSkipped += 1;
-      } else {
+    // 5. Discover & link Bing properties (only when needed; diffed in memory for 0 no-op writes)
+    if (bingKey && runBingDiscovery) {
+      try {
+        const bingSites = await fetchBingSites(bingKey);
+        const seenDomains = new Set<string>();
+        const entries: Array<{ domain: string; siteUrl: string }> = [];
+        for (const site of bingSites) {
+          const domain = normalizeDomain(site.Url);
+          if (!domain || seenDomains.has(domain)) continue;
+          seenDomains.add(domain);
+          entries.push({ domain, siteUrl: site.Url });
+        }
+        projectChanges += await linkDiscoveredSites(db, projectsByDomain, "bing_site_url", entries);
+        syncMeta.bingDiscoveryAt = new Date().toISOString();
+        syncMetaDirty = true;
+      } catch (err) {
+        errors.push(`Bing sites: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+
+    // 6. Pull metrics for active non-demo projects using incremental windows & diff-before-write
+    const activeRealProjects = Array.from(projectsByDomain.values()).filter(
+      (p) => p.is_active === 1 && p.is_demo === 0
+    );
+
+    for (const project of activeRealProjects) {
+      if (gscToken && project.gsc_site_url) {
         try {
-          const points = await fetchBingDailyStats(bingKey, project.bing_site_url);
+          const cov = coverageMap.get(`${project.id}:gsc`);
+          const range = computeGscFetchRange({
+            today,
+            lookbackDays,
+            existingMaxDate: cov?.max_date ?? null,
+            force,
+          });
+          const points = await fetchGscDailyStats(
+            gscToken,
+            project.gsc_site_url,
+            range.startDate,
+            range.endDate
+          );
           rowsUpserted += await upsertChangedMetrics(
             db,
             project.id,
-            "bing",
+            "gsc",
             points,
             Boolean(cov)
           );
-          bingSitesSynced += 1;
-          bingCheckedAny = true;
+          gscSitesSynced += 1;
         } catch (err) {
           errors.push(
-            `Bing ${project.domain}: ${err instanceof Error ? err.message : String(err)}`
+            `GSC ${project.domain}: ${err instanceof Error ? err.message : String(err)}`
           );
         }
       }
+
+      if (bingKey && project.bing_site_url) {
+        const cov = coverageMap.get(`${project.id}:bing`);
+        const skipBing = shouldSkipBingProject({
+          yesterdayUtc,
+          existingMaxDate: cov?.max_date ?? null,
+          bingCheckedAt: syncMeta.bingCheckedAt,
+          projectUpdatedAt: project.updated_at,
+          nowMs,
+          triggerType,
+          force,
+        });
+
+        if (skipBing) {
+          bingSitesSkipped += 1;
+        } else {
+          try {
+            const points = await fetchBingDailyStats(bingKey, project.bing_site_url);
+            rowsUpserted += await upsertChangedMetrics(
+              db,
+              project.id,
+              "bing",
+              points,
+              Boolean(cov)
+            );
+            bingSitesSynced += 1;
+            bingCheckedAny = true;
+          } catch (err) {
+            errors.push(
+              `Bing ${project.domain}: ${err instanceof Error ? err.message : String(err)}`
+            );
+          }
+        }
+      }
     }
-  }
 
-  const finishedAt = new Date().toISOString();
-  if (bingCheckedAny) {
-    syncMeta.bingCheckedAt = finishedAt;
-    syncMetaDirty = true;
-  }
+    const finishedAt = new Date().toISOString();
+    if (bingCheckedAny) {
+      syncMeta.bingCheckedAt = finishedAt;
+      syncMetaDirty = true;
+    }
 
-  const status: SyncResult["status"] =
-    errors.length === 0
-      ? "success"
-      : gscSitesSynced + bingSitesSynced > 0
-        ? "partial"
-        : "error";
+    const status: SyncResult["status"] =
+      errors.length === 0
+        ? "success"
+        : gscSitesSynced + bingSitesSynced > 0
+          ? "partial"
+          : "error";
 
-  const finalizeStatements: D1PreparedStatement[] = [
-    db
-      .prepare(
-        `UPDATE sync_logs
-         SET finished_at = ?, status = ?, gsc_sites_synced = ?, bing_sites_synced = ?, rows_upserted = ?, error_message = ?
-         WHERE id = ?`
-      )
-      .bind(
-        finishedAt,
+    const finalizeStatements: D1PreparedStatement[] = [
+      db
+        .prepare(
+          `UPDATE sync_logs
+           SET finished_at = ?, status = ?, gsc_sites_synced = ?, bing_sites_synced = ?, rows_upserted = ?, error_message = ?
+           WHERE id = ?`
+        )
+        .bind(
+          finishedAt,
+          status,
+          gscSitesSynced,
+          bingSitesSynced,
+          rowsUpserted,
+          errors.length > 0 ? errors.join(" | ").slice(0, 2000) : null,
+          logId
+        ),
+    ];
+
+    if (syncMetaDirty) {
+      finalizeStatements.push(
+        db
+          .prepare(
+            `INSERT INTO settings (key, value, updated_at)
+             VALUES ('sync_meta', ?, ?)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
+             WHERE settings.value != excluded.value`
+          )
+          .bind(JSON.stringify(syncMeta), finishedAt)
+      );
+    }
+
+    if (logId > SYNC_LOG_RETENTION && logId % 20 === 0) {
+      finalizeStatements.push(
+        db.prepare("DELETE FROM sync_logs WHERE id <= ?").bind(logId - SYNC_LOG_RETENTION)
+      );
+    }
+
+    await db.batch(finalizeStatements);
+
+    console.log(
+      JSON.stringify({
+        message: "sync completed",
+        triggerType,
+        force,
         status,
         gscSitesSynced,
         bingSitesSynced,
+        gscSitesSkipped,
+        bingSitesSkipped,
+        projectChanges,
         rowsUpserted,
-        errors.length > 0 ? errors.join(" | ").slice(0, 2000) : null,
-        logId
-      ),
-  ];
-
-  if (syncMetaDirty) {
-    finalizeStatements.push(
-      db
-        .prepare(
-          `INSERT INTO settings (key, value, updated_at)
-           VALUES ('sync_meta', ?, ?)
-           ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at
-           WHERE settings.value != excluded.value`
-        )
-        .bind(JSON.stringify(syncMeta), finishedAt)
+        errorCount: errors.length,
+      })
     );
-  }
 
-  if (logId > SYNC_LOG_RETENTION && logId % 20 === 0) {
-    finalizeStatements.push(
-      db.prepare("DELETE FROM sync_logs WHERE id <= ?").bind(logId - SYNC_LOG_RETENTION)
-    );
-  }
-
-  await db.batch(finalizeStatements);
-
-  console.log(
-    JSON.stringify({
-      message: "sync completed",
-      triggerType,
-      force,
+    return {
       status,
       gscSitesSynced,
       bingSitesSynced,
       gscSitesSkipped,
       bingSitesSkipped,
-      projectChanges,
       rowsUpserted,
-      errorCount: errors.length,
-    })
-  );
-
-  return {
-    status,
-    gscSitesSynced,
-    bingSitesSynced,
-    gscSitesSkipped,
-    bingSitesSkipped,
-    rowsUpserted,
-    errors,
-    finishedAt,
-  };
+      errors,
+      finishedAt,
+    };
+  } catch (fatalErr) {
+    const msg = fatalErr instanceof Error ? fatalErr.message : String(fatalErr);
+    await db
+      .prepare(
+        `UPDATE sync_logs
+         SET finished_at = ?, status = 'error', gsc_sites_synced = ?, bing_sites_synced = ?, rows_upserted = ?, error_message = ?
+         WHERE id = ?`
+      )
+      .bind(
+        new Date().toISOString(),
+        gscSitesSynced,
+        bingSitesSynced,
+        rowsUpserted,
+        [...errors, msg].join(" | ").slice(0, 2000),
+        logId
+      )
+      .run()
+      .catch(() => undefined);
+    throw fatalErr;
+  }
 }
