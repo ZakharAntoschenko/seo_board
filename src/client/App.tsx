@@ -10,6 +10,7 @@ import {
   Table2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { HighlightsStrip } from "./components/HighlightsStrip";
 import {
   type ChartHighlightSeries,
   ChartLegend,
@@ -23,6 +24,7 @@ import { ProjectDrawer } from "./components/ProjectDrawer";
 import { SettingsModal } from "./components/SettingsModal";
 import { Sparkline } from "./components/Sparkline";
 import { hasBothSourcesInSeries, toggleChartSeries } from "./lib/chartMath";
+import { computePortfolioHighlights } from "./lib/highlights";
 import {
   formatCompact,
   formatCtr,
@@ -420,6 +422,16 @@ export function App() {
       }
     });
   }, [overview?.projects, query, sortBy]);
+
+  const highlights = useMemo(() => computePortfolioHighlights(overview), [overview]);
+
+  const projectsById = useMemo(() => {
+    const map = new Map<string, ProjectOverview>();
+    for (const p of overview?.projects ?? []) {
+      map.set(p.id, p);
+    }
+    return map;
+  }, [overview?.projects]);
 
   if (!authState.checked) {
     return (
@@ -882,6 +894,13 @@ export function App() {
                 </div>
               </section>
             )}
+
+            {/* Portfolio Highlights */}
+            <HighlightsStrip
+              highlights={highlights}
+              projectsById={projectsById}
+              onSelectProject={setSelectedProject}
+            />
 
             {/* Projects toolbar */}
             <section className="mt-6 flex flex-wrap items-center justify-between gap-3">
