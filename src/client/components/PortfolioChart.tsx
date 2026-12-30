@@ -317,7 +317,8 @@ function computeNiceMax(rawMax: number): number {
   else if (normalized <= 5) niceStep = 5 * magnitude;
   else niceStep = 10 * magnitude;
 
-  return Math.max(4, Math.ceil(padded / niceStep) * niceStep);
+  const step = niceStep < 1 ? Math.max(1, Math.ceil(niceStep)) : Math.ceil(niceStep);
+  return step * 4;
 }
 
 /**
@@ -1007,11 +1008,11 @@ export function PortfolioChart({
       {/* Pixel-anchored floating tooltip */}
       {hoverIdx !== null && hovered && (
         <div
-          className="pointer-events-none absolute top-2 z-20 min-w-[164px] rounded-lg border border-zinc-200 bg-white/95 px-3 py-2 text-xs shadow-md backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/95"
+          className="pointer-events-none absolute top-2 z-20 w-44 max-w-[calc(100%-16px)] rounded-lg border border-zinc-200 bg-white/95 px-3 py-2 text-xs shadow-md backdrop-blur-sm dark:border-zinc-800 dark:bg-zinc-900/95"
           style={{
             left: tooltipOnLeft
-              ? Math.max(padLeft, hoverX - 182)
-              : Math.min(width - 172, hoverX + 14),
+              ? Math.max(8, hoverX - 188)
+              : Math.max(8, Math.min(width - 184, hoverX + 14)),
           }}
         >
           <div className="mb-1.5 flex items-center justify-between gap-2">

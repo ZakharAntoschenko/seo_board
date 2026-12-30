@@ -52,28 +52,44 @@ export function SettingsModal({
 
   useEffect(() => {
     if (!open || tab !== "projects") return;
-    fetch("/api/projects")
-      .then((r) => r.json() as Promise<{ projects: ManagedProject[] }>)
+    const controller = new AbortController();
+    fetch("/api/projects", { signal: controller.signal })
+      .then(async (r) => {
+        if (!r.ok) {
+          throw new Error(`HTTP ${r.status}`);
+        }
+        return (await r.json()) as { projects?: ManagedProject[] };
+      })
       .then((data) => {
-        setProjects(data.projects ?? []);
+        if (controller.signal.aborted) return;
+        const list = data.projects ?? [];
+        setProjects(list);
         const names: Record<string, string> = {};
-        for (const p of data.projects ?? []) {
+        for (const p of list) {
           names[p.id] = p.display_name;
         }
         setEditingNames(names);
       })
-      .catch(() => {
+      .catch((err) => {
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
         onToast("Failed to load projects list", "error");
       });
+    return () => controller.abort();
   }, [open, tab, onToast]);
 
   if (!open) return null;
 
   const copyRedirectUri = async () => {
     if (!settings?.redirectUri) return;
-    await navigator.clipboard.writeText(settings.redirectUri);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1800);
+    try {
+      await navigator.clipboard.writeText(settings.redirectUri);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch {
+      onToast("Could not copy to clipboard", "error");
+    }
   };
 
   const handleSaveGoogleClient = async (e: React.FormEvent) => {
@@ -88,7 +104,7 @@ export function SettingsModal({
           clientSecret: googleClientSecret.trim(),
         }),
       });
-      const data = (await res.json()) as { ok?: boolean; error?: string };
+      const data = (await res.json().catch(() => ({}))) as { ok?: boolean; error?: string };
       if (!res.ok) throw new Error(data.error || "Failed to save credentials");
       setGoogleClientSecret("");
       await onChanged();
@@ -103,9 +119,15 @@ export function SettingsModal({
   const handleDisconnectGoogle = async () => {
     setBusyAction("disconnect-google");
     try {
-      await fetch("/api/settings/google/disconnect", { method: "POST" });
+      const res = await fetch("/api/settings/google/disconnect", { method: "POST" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Failed to disconnect Google");
+      }
       await onChanged();
       onToast("Google Search Console disconnected");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Error disconnecting Google", "error");
     } finally {
       setBusyAction(null);
     }
@@ -120,7 +142,11 @@ export function SettingsModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ apiKey: bingKey.trim() }),
       });
-      const data = (await res.json()) as { ok?: boolean; sitesFound?: number; error?: string };
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        sitesFound?: number;
+        error?: string;
+      };
       if (!res.ok) throw new Error(data.error || "Invalid Bing API key");
       setBingKey("");
       await onChanged();
@@ -135,9 +161,15 @@ export function SettingsModal({
   const handleDeleteBing = async () => {
     setBusyAction("delete-bing");
     try {
-      await fetch("/api/settings/bing", { method: "DELETE" });
+      const res = await fetch("/api/settings/bing", { method: "DELETE" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Failed to remove Bing API key");
+      }
       await onChanged();
       onToast("Bing API key removed");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Error removing Bing key", "error");
     } finally {
       setBusyAction(null);
     }
@@ -145,30 +177,46 @@ export function SettingsModal({
 
   const handleToggleProject = async (project: ManagedProject) => {
     const nextActive = project.is_active === 1 ? false : true;
-    await fetch(`/api/projects/${project.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ isActive: nextActive }),
-    });
-    setProjects((prev) =>
-      prev.map((p) => (p.id === project.id ? { ...p, is_active: nextActive ? 1 : 0 } : p))
-    );
-    await onChanged();
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ isActive: nextActive }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Failed to update project visibility");
+      }
+      setProjects((prev) =>
+        prev.map((p) => (p.id === project.id ? { ...p, is_active: nextActive ? 1 : 0 } : p))
+      );
+      await onChanged();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Error updating project", "error");
+    }
   };
 
   const handleSaveProjectName = async (project: ManagedProject) => {
     const nextName = (editingNames[project.id] ?? "").trim();
     if (!nextName || nextName === project.display_name) return;
-    await fetch(`/api/projects/${project.id}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ displayName: nextName }),
-    });
-    setProjects((prev) =>
-      prev.map((p) => (p.id === project.id ? { ...p, display_name: nextName } : p))
-    );
-    await onChanged();
-    onToast("Project name updated");
+    try {
+      const res = await fetch(`/api/projects/${project.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ displayName: nextName }),
+      });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Failed to rename project");
+      }
+      setProjects((prev) =>
+        prev.map((p) => (p.id === project.id ? { ...p, display_name: nextName } : p))
+      );
+      await onChanged();
+      onToast("Project name updated");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Error renaming project", "error");
+    }
   };
 
   const handleSync = async (days: number, force: boolean) => {
@@ -179,7 +227,12 @@ export function SettingsModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ days, force }),
       });
-      const data = (await res.json()) as SyncResponse;
+      const data = (await res.json().catch(() => ({}))) as Partial<SyncResponse> & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `Sync failed (${res.status})`);
+      }
       if (data.status === "skipped") {
         if (data.reason === "already_running") {
           onToast("Sync is already running in the background");
@@ -195,16 +248,18 @@ export function SettingsModal({
       if (data.status === "error") {
         onToast(data.errors?.[0] || "Sync failed", "error");
       } else {
+        const gscSynced = data.gscSitesSynced ?? 0;
+        const bingSynced = data.bingSitesSynced ?? 0;
+        const rowsUpserted = data.rowsUpserted ?? 0;
         const bingNote =
           data.bingSitesSkipped && data.bingSitesSkipped > 0
-            ? `${data.bingSitesSynced} (${data.bingSitesSkipped} fresh)`
-            : `${data.bingSitesSynced}`;
-        const rowNote =
-          data.rowsUpserted > 0 ? `${data.rowsUpserted} updated rows` : "no changes";
-        onToast(`Synced GSC (${data.gscSitesSynced}), Bing (${bingNote}) · ${rowNote}`);
+            ? `${bingSynced} (${data.bingSitesSkipped} fresh)`
+            : `${bingSynced}`;
+        const rowNote = rowsUpserted > 0 ? `${rowsUpserted} updated rows` : "no changes";
+        onToast(`Synced GSC (${gscSynced}), Bing (${bingNote}) · ${rowNote}`);
       }
-    } catch {
-      onToast("Network error during sync", "error");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Network error during sync", "error");
     } finally {
       setBusyAction(null);
     }
@@ -213,10 +268,16 @@ export function SettingsModal({
   const handleSeedDemo = async () => {
     setBusyAction("demo-seed");
     try {
-      await fetch("/api/demo/seed", { method: "POST" });
+      const res = await fetch("/api/demo/seed", { method: "POST" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Failed to load demo data");
+      }
       await onChanged();
       onToast("Loaded 8 demo projects");
       onClose();
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Error loading demo data", "error");
     } finally {
       setBusyAction(null);
     }
@@ -225,9 +286,15 @@ export function SettingsModal({
   const handleClearDemo = async () => {
     setBusyAction("demo-clear");
     try {
-      await fetch("/api/demo", { method: "DELETE" });
+      const res = await fetch("/api/demo", { method: "DELETE" });
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Failed to clear demo data");
+      }
       await onChanged();
       onToast("Demo data cleared");
+    } catch (err) {
+      onToast(err instanceof Error ? err.message : "Error clearing demo data", "error");
     } finally {
       setBusyAction(null);
     }
@@ -237,6 +304,9 @@ export function SettingsModal({
     <div
       className="fixed inset-0 z-50 flex items-center justify-center bg-zinc-950/40 p-4 backdrop-blur-[2px] dark:bg-black/70"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="settings-modal-title"
     >
       <div
         className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-xl border border-zinc-200 bg-white shadow-xl dark:border-zinc-800 dark:bg-[#111113]"
@@ -244,7 +314,9 @@ export function SettingsModal({
       >
         {/* Header */}
         <div className="flex items-center justify-between border-b border-zinc-200 px-5 py-3.5 dark:border-zinc-800">
-          <h2 className="text-sm font-semibold text-zinc-950 dark:text-white">Settings</h2>
+          <h2 id="settings-modal-title" className="text-sm font-semibold text-zinc-950 dark:text-white">
+            Settings
+          </h2>
           <button
             type="button"
             onClick={onClose}

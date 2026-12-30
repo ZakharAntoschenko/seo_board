@@ -57,12 +57,14 @@ export function App() {
   );
 
   const toggleTheme = () => {
-    setIsDark((prev) => {
-      const next = !prev;
-      document.documentElement.classList.toggle("dark", next);
+    const next = !isDark;
+    setIsDark(next);
+    document.documentElement.classList.toggle("dark", next);
+    try {
       localStorage.setItem("seoboard_theme", next ? "dark" : "light");
-      return next;
-    });
+    } catch {
+      // Ignore storage errors in restricted environments
+    }
   };
 
   const [authState, setAuthState] = useState<{
@@ -74,6 +76,7 @@ export function App() {
     authenticated: boolean;
     userEmail: string | null;
     redirectUri: string;
+    authMisconfigured?: boolean;
   }>({
     checked: false,
     authRequired: false,
@@ -117,11 +120,18 @@ export function App() {
   const [backgroundSyncPolls, setBackgroundSyncPolls] = useState(0);
 
   const overviewCacheRef = useRef<Map<string, OverviewResponse>>(new Map());
+  const overviewAbortRef = useRef<AbortController | null>(null);
+  const overviewReqIdRef = useRef(0);
   const wasBackgroundRunningRef = useRef(false);
 
   const [settingsOpen, setSettingsOpen] = useState(false);
-  const [selectedProject, setSelectedProject] = useState<ProjectOverview | null>(null);
+  const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [toast, setToast] = useState<{ message: string; tone: "success" | "error" } | null>(null);
+
+  const selectedProject = useMemo<ProjectOverview | null>(() => {
+    if (!selectedProjectId || !overview) return null;
+    return overview.projects.find((p) => p.id === selectedProjectId) ?? null;
+  }, [overview, selectedProjectId]);
 
   const showToast = useCallback((message: string, tone: "success" | "error" = "success") => {
     setToast({ message, tone });
@@ -133,6 +143,18 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
+  useEffect(() => {
+    if (!selectedProjectId && !settingsOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        if (settingsOpen) setSettingsOpen(false);
+        else if (selectedProjectId) setSelectedProjectId(null);
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [selectedProjectId, settingsOpen]);
+
   // Check OAuth / SSO callback query params on initial load
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -143,6 +165,12 @@ export function App() {
     } else if (params.get("oauth_warning") === "missing_gsc_scope") {
       showToast(
         "Signed in! To sync GSC data, open Settings → Connect Google and check the Search Console permission box.",
+        "error"
+      );
+      window.history.replaceState({}, "", "/");
+    } else if (params.get("oauth_warning") === "no_refresh_token") {
+      showToast(
+        "Signed in! Google did not return a refresh token — open Settings → Connect Google to authorize Search Console sync.",
         "error"
       );
       window.history.replaceState({}, "", "/");
@@ -163,6 +191,8 @@ export function App() {
         setLoginError("Access denied: this Google account is not authorized for this board.");
       } else if (code === "google_client_not_configured") {
         setLoginError("Google OAuth Client ID & Secret are not configured on the Worker yet.");
+      } else if (code === "missing_app_secret") {
+        setLoginError("Server misconfigured: set APP_SECRET on the Worker to enable Google SSO.");
       } else {
         setLoginError(`Sign-in error: ${code}`);
       }
@@ -173,6 +203,9 @@ export function App() {
   const checkAuth = useCallback(async () => {
     try {
       const res = await fetch("/api/auth/status");
+      if (!res.ok) {
+        throw new Error(`HTTP ${res.status}`);
+      }
       const data = (await res.json()) as {
         authRequired: boolean;
         googleSsoEnabled: boolean;
@@ -181,12 +214,17 @@ export function App() {
         authenticated: boolean;
         userEmail: string | null;
         redirectUri: string;
+        authMisconfigured?: boolean;
       };
       setAuthState({ checked: true, ...data });
+      if (data.authMisconfigured) {
+        setLoginError("Server misconfigured: set APP_SECRET on the Worker to sign sessions.");
+      }
     } catch {
-      setAuthState((prev) => ({ ...prev, checked: true, authenticated: true }));
+      setAuthState((prev) => ({ ...prev, checked: true, authenticated: false }));
+      showToast("Unable to reach server. Please refresh.", "error");
     }
-  }, []);
+  }, [showToast]);
 
   useEffect(() => {
     void checkAuth();
@@ -210,11 +248,15 @@ export function App() {
         handleUnauthorized();
         return null;
       }
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || `HTTP ${res.status}`);
+      }
       const data = (await res.json()) as SettingsResponse;
       setSettings(data);
       return data;
-    } catch {
-      showToast("Failed to load settings", "error");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load settings", "error");
       return null;
     }
   }, [authState.authenticated, handleUnauthorized, showToast]);
@@ -226,26 +268,45 @@ export function App() {
       if (!bypassCache) {
         const cached = overviewCacheRef.current.get(cacheKey);
         if (cached) {
+          overviewAbortRef.current?.abort();
           setOverview(cached);
           setLoading(false);
           return;
         }
       }
 
+      overviewAbortRef.current?.abort();
+      const controller = new AbortController();
+      overviewAbortRef.current = controller;
+      const reqId = ++overviewReqIdRef.current;
+
       setLoading(true);
       try {
-        const res = await fetch(`/api/overview?days=${days}&source=${source}`);
+        const res = await fetch(`/api/overview?days=${days}&source=${source}`, {
+          signal: controller.signal,
+        });
+        if (reqId !== overviewReqIdRef.current || controller.signal.aborted) return;
         if (res.status === 401) {
           handleUnauthorized();
           return;
         }
+        if (!res.ok) {
+          const errData = (await res.json().catch(() => ({}))) as { error?: string };
+          throw new Error(errData.error || `HTTP ${res.status}`);
+        }
         const data = (await res.json()) as OverviewResponse;
+        if (reqId !== overviewReqIdRef.current || controller.signal.aborted) return;
         overviewCacheRef.current.set(cacheKey, data);
         setOverview(data);
-      } catch {
-        showToast("Failed to load dashboard data", "error");
+      } catch (err) {
+        if (controller.signal.aborted || (err instanceof Error && err.name === "AbortError")) {
+          return;
+        }
+        showToast(err instanceof Error ? err.message : "Failed to load dashboard data", "error");
       } finally {
-        setLoading(false);
+        if (reqId === overviewReqIdRef.current) {
+          setLoading(false);
+        }
       }
     },
     [authState.authenticated, days, source, handleUnauthorized, showToast]
@@ -268,6 +329,9 @@ export function App() {
     if (authState.checked && authState.authenticated) {
       void loadOverview(false);
     }
+    return () => {
+      overviewAbortRef.current?.abort();
+    };
   }, [authState.checked, authState.authenticated, loadOverview]);
 
   // Poll lightweight /api/settings while a post-OAuth background sync is running;
@@ -323,28 +387,38 @@ export function App() {
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoginError(null);
-    const res = await fetch("/api/auth/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ password: passwordInput }),
-    });
-    if (!res.ok) {
-      setLoginError("Invalid password");
-      return;
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: passwordInput }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        setLoginError(errData.error || "Invalid password");
+        return;
+      }
+      setPasswordInput("");
+      setAuthState((prev) => ({ ...prev, checked: true, authenticated: true }));
+    } catch {
+      setLoginError("Network error while signing in");
     }
-    setPasswordInput("");
-    setAuthState((prev) => ({ ...prev, checked: true, authenticated: true }));
   };
 
   const handleLogout = async () => {
-    await fetch("/api/auth/logout", { method: "POST" });
-    overviewCacheRef.current.clear();
-    setAuthState((prev) => ({
-      ...prev,
-      checked: true,
-      authenticated: false,
-      userEmail: null,
-    }));
+    try {
+      const res = await fetch("/api/auth/logout", { method: "POST" });
+      if (!res.ok) throw new Error("Logout failed");
+      overviewCacheRef.current.clear();
+      setAuthState((prev) => ({
+        ...prev,
+        checked: true,
+        authenticated: false,
+        userEmail: null,
+      }));
+    } catch {
+      showToast("Failed to sign out", "error");
+    }
   };
 
   const handleQuickSync = async () => {
@@ -355,7 +429,16 @@ export function App() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ days: 14, force: false }),
       });
-      const data = (await res.json()) as SyncResponse;
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      const data = (await res.json().catch(() => ({}))) as Partial<SyncResponse> & {
+        error?: string;
+      };
+      if (!res.ok) {
+        throw new Error(data.error || `Sync failed (${res.status})`);
+      }
       if (data.status === "skipped") {
         if (data.reason === "already_running") {
           showToast("Sync is already running in the background");
@@ -371,16 +454,18 @@ export function App() {
       if (data.status === "error") {
         showToast(data.errors?.[0] || "Failed to sync data", "error");
       } else {
+        const gscSynced = data.gscSitesSynced ?? 0;
+        const bingSynced = data.bingSitesSynced ?? 0;
+        const rowsUpserted = data.rowsUpserted ?? 0;
         const bingNote =
           data.bingSitesSkipped && data.bingSitesSkipped > 0
-            ? `${data.bingSitesSynced} (${data.bingSitesSkipped} fresh)`
-            : `${data.bingSitesSynced}`;
-        const rowNote =
-          data.rowsUpserted > 0 ? `${data.rowsUpserted} updated rows` : "no changes";
-        showToast(`Synced Google (${data.gscSitesSynced}), Bing (${bingNote}) · ${rowNote}`);
+            ? `${bingSynced} (${data.bingSitesSkipped} fresh)`
+            : `${bingSynced}`;
+        const rowNote = rowsUpserted > 0 ? `${rowsUpserted} updated rows` : "no changes";
+        showToast(`Synced Google (${gscSynced}), Bing (${bingNote}) · ${rowNote}`);
       }
-    } catch {
-      showToast("Sync error", "error");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Sync error", "error");
     } finally {
       setSyncing(false);
     }
@@ -389,9 +474,19 @@ export function App() {
   const handleLoadDemo = async () => {
     setSyncing(true);
     try {
-      await fetch("/api/demo/seed", { method: "POST" });
+      const res = await fetch("/api/demo/seed", { method: "POST" });
+      if (res.status === 401) {
+        handleUnauthorized();
+        return;
+      }
+      if (!res.ok) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "Failed to load demo projects");
+      }
       await reloadAllData();
       showToast("Loaded 8 demo projects");
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Failed to load demo projects", "error");
     } finally {
       setSyncing(false);
     }
@@ -759,7 +854,9 @@ export function App() {
                       {formatCompact(portfolio.clicks)}
                     </div>
                     <div className="mt-1 text-[11px] text-zinc-400 tabular-nums dark:text-zinc-500">
-                      Google {gscSharePct}% · Bing {bingSharePct}%
+                      {source === "all"
+                        ? `Google ${gscSharePct}% · Bing ${bingSharePct}%`
+                        : `Prev: ${formatCompact(portfolio.prevClicks)}`}
                     </div>
                   </button>
 
@@ -792,7 +889,7 @@ export function App() {
                       <span className="text-xs font-medium text-zinc-500 dark:text-zinc-400">
                         Average CTR
                       </span>
-                      <DeltaBadge value={portfolio.ctrDeltaPp} suffix=" pp" />
+                      <DeltaBadge value={portfolio.ctrDeltaPp} suffix=" pp" precision={2} />
                     </div>
                     <div className="mt-1.5 text-2xl font-semibold tracking-tight text-zinc-950 tabular-nums dark:text-white">
                       {formatCtr(portfolio.ctr)}
@@ -899,7 +996,7 @@ export function App() {
             <HighlightsStrip
               highlights={highlights}
               projectsById={projectsById}
-              onSelectProject={setSelectedProject}
+              onSelectProject={(p) => setSelectedProjectId(p.id)}
             />
 
             {/* Projects toolbar */}
@@ -919,6 +1016,7 @@ export function App() {
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                     placeholder="Filter domain..."
+                    aria-label="Filter projects by name or domain"
                     className="w-44 rounded-md border border-zinc-200 bg-white py-1.5 pl-8 pr-3 text-xs text-zinc-900 placeholder-zinc-400 focus:border-zinc-400 focus:outline-none sm:w-52 dark:border-zinc-800 dark:bg-[#111113] dark:text-white dark:placeholder-zinc-500 dark:focus:border-zinc-600"
                   />
                 </div>
@@ -928,6 +1026,7 @@ export function App() {
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as SortKey)}
+                    aria-label="Sort projects"
                     className="bg-transparent text-xs focus:outline-none"
                   >
                     <option value="clicks" className="bg-white dark:bg-zinc-900">
@@ -952,6 +1051,8 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setViewMode("grid")}
+                    aria-label="Grid view"
+                    aria-pressed={viewMode === "grid"}
                     className={`rounded p-1.5 ${
                       viewMode === "grid"
                         ? "bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-white"
@@ -964,6 +1065,8 @@ export function App() {
                   <button
                     type="button"
                     onClick={() => setViewMode("table")}
+                    aria-label="Table view"
+                    aria-pressed={viewMode === "table"}
                     className={`rounded p-1.5 ${
                       viewMode === "table"
                         ? "bg-white text-zinc-900 shadow-2xs dark:bg-zinc-800 dark:text-white"
@@ -978,14 +1081,27 @@ export function App() {
             </section>
 
             {/* Projects Cards or Table */}
-            {viewMode === "grid" ? (
+            {filteredProjects.length === 0 ? (
+              <section className="mt-3.5 flex flex-col items-center justify-center rounded-lg border border-dashed border-zinc-200 bg-white px-4 py-10 text-center dark:border-zinc-800 dark:bg-[#111113]">
+                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-200">
+                  No projects match &ldquo;{query.trim()}&rdquo;
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setQuery("")}
+                  className="mt-2.5 rounded-md border border-zinc-200 bg-zinc-50 px-3 py-1.5 text-xs font-medium text-zinc-700 transition hover:bg-zinc-100 dark:border-zinc-700 dark:bg-zinc-900 dark:text-zinc-300 dark:hover:bg-zinc-800"
+                >
+                  Clear filter
+                </button>
+              </section>
+            ) : viewMode === "grid" ? (
               <section className="mt-3.5 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
                 {filteredProjects.map((project) => (
                   <ProjectCard
                     key={project.id}
                     project={project}
                     source={source}
-                    onSelect={setSelectedProject}
+                    onSelect={(p) => setSelectedProjectId(p.id)}
                   />
                 ))}
               </section>
@@ -1015,12 +1131,23 @@ export function App() {
                       return (
                         <tr
                           key={p.id}
-                          onClick={() => setSelectedProject(p)}
-                          className="cursor-pointer transition hover:bg-zinc-50 dark:hover:bg-zinc-900/60"
+                          tabIndex={0}
+                          onClick={() => setSelectedProjectId(p.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === "Enter" || e.key === " ") {
+                              e.preventDefault();
+                              setSelectedProjectId(p.id);
+                            }
+                          }}
+                          className="cursor-pointer transition hover:bg-zinc-50 focus:bg-zinc-50 focus:outline-none dark:hover:bg-zinc-900/60 dark:focus:bg-zinc-900/60"
                         >
                           <td className="px-4 py-2.5">
                             <div className="flex items-center gap-2.5">
-                              <SiteFavicon domain={p.domain} name={p.displayName} />
+                              <SiteFavicon
+                                domain={p.domain}
+                                name={p.displayName}
+                                isDemo={p.isDemo}
+                              />
                               <div>
                                 <div className="font-medium text-zinc-950 dark:text-white">
                                   {p.displayName}
@@ -1077,7 +1204,8 @@ export function App() {
       {/* Modals & Drawers */}
       <ProjectDrawer
         project={selectedProject}
-        onClose={() => setSelectedProject(null)}
+        source={source}
+        onClose={() => setSelectedProjectId(null)}
         chartVisibility={chartVisibility}
         onToggleChartSeries={handleToggleChartSeries}
       />
@@ -1091,7 +1219,11 @@ export function App() {
 
       {/* Toast */}
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-xs font-medium text-zinc-900 shadow-lg dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100">
+        <div
+          role="status"
+          aria-live="polite"
+          className="fixed bottom-5 right-5 z-50 max-w-sm rounded-lg border border-zinc-200 bg-white px-3.5 py-2.5 text-xs font-medium text-zinc-900 shadow-lg dark:border-zinc-800 dark:bg-zinc-900 dark:text-zinc-100"
+        >
           <div className="flex items-center gap-2">
             <span
               className={`h-2 w-2 shrink-0 rounded-full ${

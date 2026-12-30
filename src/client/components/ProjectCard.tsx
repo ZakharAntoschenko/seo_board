@@ -9,10 +9,18 @@ interface ProjectCardProps {
   onSelect: (project: ProjectOverview) => void;
 }
 
-export function SiteFavicon({ domain, name }: { domain: string; name: string }) {
+export function SiteFavicon({
+  domain,
+  name,
+  isDemo = false,
+}: {
+  domain: string;
+  name: string;
+  isDemo?: boolean;
+}) {
   const [failed, setFailed] = useState(false);
 
-  if (failed) {
+  if (isDemo || failed) {
     return (
       <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded border border-zinc-200 bg-zinc-100 text-[10px] font-semibold text-zinc-600 dark:border-zinc-700 dark:bg-zinc-800 dark:text-zinc-300">
         {name.slice(0, 1).toUpperCase()}
@@ -37,12 +45,23 @@ export function DeltaBadge({
   value,
   suffix = "%",
   invertGood = false,
+  precision = 1,
 }: {
   value: number | null;
   suffix?: string;
   invertGood?: boolean;
+  precision?: number;
 }) {
-  if (value === null || Math.abs(value) < 0.05) {
+  if (value === null || !Number.isFinite(value)) {
+    return (
+      <span className="text-xs font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
+        —
+      </span>
+    );
+  }
+
+  const threshold = 0.5 / Math.pow(10, precision);
+  if (Math.abs(value) < threshold) {
     return (
       <span className="text-xs font-medium text-zinc-400 tabular-nums dark:text-zinc-500">
         0{suffix}
@@ -62,7 +81,7 @@ export function DeltaBadge({
       }`}
     >
       {isPositive ? "+" : ""}
-      {value.toFixed(1)}
+      {value.toFixed(precision)}
       {suffix}
     </span>
   );
@@ -91,7 +110,11 @@ export function ProjectCard({ project, source = "all", onSelect }: ProjectCardPr
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <SiteFavicon domain={project.domain} name={project.displayName} />
+            <SiteFavicon
+              domain={project.domain}
+              name={project.displayName}
+              isDemo={project.isDemo}
+            />
             <h3 className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
               {project.displayName}
             </h3>
@@ -148,17 +171,22 @@ export function ProjectCard({ project, source = "all", onSelect }: ProjectCardPr
           <div className="mt-0.5 text-xs font-medium text-zinc-900 tabular-nums dark:text-zinc-100">
             {formatCompact(project.impressions)}
           </div>
-          {project.impressionsDeltaPct !== null && (
+          {project.impressionsDeltaPct !== null ? (
             <div
               className={`text-[11px] tabular-nums ${
-                project.impressionsDeltaPct >= 0
-                  ? "text-emerald-700 dark:text-emerald-400"
-                  : "text-rose-600 dark:text-rose-400"
+                Math.abs(project.impressionsDeltaPct) < 0.05
+                  ? "text-zinc-400 dark:text-zinc-500"
+                  : project.impressionsDeltaPct > 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
               }`}
             >
-              {project.impressionsDeltaPct >= 0 ? "+" : ""}
-              {project.impressionsDeltaPct.toFixed(1)}%
+              {Math.abs(project.impressionsDeltaPct) < 0.05
+                ? "0%"
+                : `${project.impressionsDeltaPct > 0 ? "+" : ""}${project.impressionsDeltaPct.toFixed(1)}%`}
             </div>
+          ) : (
+            <div className="text-[11px] text-zinc-400 dark:text-zinc-600">—</div>
           )}
         </div>
 
@@ -169,13 +197,16 @@ export function ProjectCard({ project, source = "all", onSelect }: ProjectCardPr
           </div>
           <div
             className={`text-[11px] tabular-nums ${
-              project.ctrDeltaPp >= 0
-                ? "text-emerald-700 dark:text-emerald-400"
-                : "text-rose-600 dark:text-rose-400"
+              Math.abs(project.ctrDeltaPp) < 0.005
+                ? "text-zinc-400 dark:text-zinc-500"
+                : project.ctrDeltaPp > 0
+                  ? "text-emerald-700 dark:text-emerald-400"
+                  : "text-rose-600 dark:text-rose-400"
             }`}
           >
-            {project.ctrDeltaPp >= 0 ? "+" : ""}
-            {project.ctrDeltaPp.toFixed(2)} pp
+            {Math.abs(project.ctrDeltaPp) < 0.005
+              ? "0 pp"
+              : `${project.ctrDeltaPp > 0 ? "+" : ""}${project.ctrDeltaPp.toFixed(2)} pp`}
           </div>
         </div>
 
@@ -187,13 +218,16 @@ export function ProjectCard({ project, source = "all", onSelect }: ProjectCardPr
           {project.positionDelta !== null ? (
             <div
               className={`text-[11px] tabular-nums ${
-                project.positionDelta <= 0
-                  ? "text-emerald-700 dark:text-emerald-400"
-                  : "text-rose-600 dark:text-rose-400"
+                Math.abs(project.positionDelta) < 0.05
+                  ? "text-zinc-400 dark:text-zinc-500"
+                  : project.positionDelta < 0
+                    ? "text-emerald-700 dark:text-emerald-400"
+                    : "text-rose-600 dark:text-rose-400"
               }`}
             >
-              {project.positionDelta > 0 ? "+" : ""}
-              {project.positionDelta.toFixed(1)}
+              {Math.abs(project.positionDelta) < 0.05
+                ? "0"
+                : `${project.positionDelta > 0 ? "+" : ""}${project.positionDelta.toFixed(1)}`}
             </div>
           ) : (
             <div className="text-[11px] text-zinc-400 dark:text-zinc-600">—</div>

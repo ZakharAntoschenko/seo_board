@@ -96,6 +96,7 @@ export interface SyncLogRow {
 export interface SettingsResponse {
   redirectUri: string;
   passwordProtected: boolean;
+  ssoProtected?: boolean;
   google: {
     clientConfigured: boolean;
     clientSource: "env" | "db" | "none";

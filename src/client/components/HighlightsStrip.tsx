@@ -164,17 +164,15 @@ export function HighlightsStrip({
   }, [storageKey]);
 
   const toggleCollapsed = () => {
-    setCollapsed((prev) => {
-      const next = !prev;
-      try {
-        if (typeof window !== "undefined") {
-          localStorage.setItem(storageKey, next ? "1" : "0");
-        }
-      } catch {
-        // Ignore storage write errors
+    const next = !collapsed;
+    setCollapsed(next);
+    try {
+      if (typeof window !== "undefined") {
+        localStorage.setItem(storageKey, next ? "1" : "0");
       }
-      return next;
-    });
+    } catch {
+      // Ignore storage write errors
+    }
   };
 
   if (highlights.length === 0) {
@@ -240,7 +238,11 @@ export function HighlightsStrip({
                   <div className="flex min-w-0 items-center gap-2">
                     {project ? (
                       <>
-                        <SiteFavicon domain={project.domain} name={project.displayName} />
+                        <SiteFavicon
+                          domain={project.domain}
+                          name={project.displayName}
+                          isDemo={project.isDemo}
+                        />
                         <span className="truncate text-sm font-semibold text-zinc-900 dark:text-zinc-100">
                           {project.displayName}
                         </span>

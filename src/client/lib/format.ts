@@ -1,14 +1,17 @@
 export function formatCompact(value: number): string {
-  if (value >= 1_000_000) {
-    return `${(value / 1_000_000).toFixed(2).replace(/\.00$/, "")}M`;
+  if (!Number.isFinite(value)) return "0";
+  const sign = value < 0 ? "-" : "";
+  const abs = Math.abs(value);
+  if (abs >= 999_950) {
+    return `${sign}${(abs / 1_000_000).toFixed(2).replace(/\.00$/, "")}M`;
   }
-  if (value >= 10_000) {
-    return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+  if (abs >= 10_000) {
+    return `${sign}${(abs / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
   }
-  if (value >= 1_000) {
-    return `${(value / 1_000).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")}K`;
+  if (abs >= 1_000) {
+    return `${sign}${(abs / 1_000).toFixed(2).replace(/\.00$/, "").replace(/(\.\d)0$/, "$1")}K`;
   }
-  return value.toLocaleString("en-US");
+  return `${sign}${abs.toLocaleString("en-US")}`;
 }
 
 export function formatNumber(value: number): string {
@@ -48,7 +51,9 @@ export function formatDateShort(isoDate: string): string {
 
 export function formatRelativeTime(isoTimestamp: string | null): string {
   if (!isoTimestamp) return "never synced";
-  const diffSec = Math.max(0, Math.floor((Date.now() - new Date(isoTimestamp).getTime()) / 1000));
+  const parsedMs = new Date(isoTimestamp).getTime();
+  if (!Number.isFinite(parsedMs)) return "never synced";
+  const diffSec = Math.max(0, Math.floor((Date.now() - parsedMs) / 1000));
   if (diffSec < 60) return "just now";
   const diffMin = Math.floor(diffSec / 60);
   if (diffMin < 60) return `${diffMin}m ago`;

@@ -1,8 +1,8 @@
 import { ExternalLink, X } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { hasBothSourcesInSeries, toggleChartSeries } from "../lib/chartMath";
 import { formatCtr, formatNumber, formatPosition } from "../lib/format";
-import type { ProjectOverview } from "../types";
+import type { ProjectOverview, SourceFilter } from "../types";
 import {
   type ChartHighlightSeries,
   ChartLegend,
@@ -14,6 +14,7 @@ import { DeltaBadge, SiteFavicon } from "./ProjectCard";
 
 interface ProjectDrawerProps {
   project: ProjectOverview | null;
+  source?: SourceFilter;
   onClose: () => void;
   chartVisibility?: ChartSeriesVisibility;
   onToggleChartSeries?: (key: keyof ChartSeriesVisibility, canShowTotal: boolean) => void;
@@ -21,6 +22,7 @@ interface ProjectDrawerProps {
 
 export function ProjectDrawer({
   project,
+  source = "all",
   onClose,
   chartVisibility,
   onToggleChartSeries,
@@ -31,10 +33,14 @@ export function ProjectDrawer({
   );
   const [highlightedSeries, setHighlightedSeries] = useState<ChartHighlightSeries>(null);
 
+  useEffect(() => {
+    setHighlightedSeries(null);
+  }, [project?.id]);
+
   if (!project) return null;
 
   const activeVisibility = chartVisibility ?? localVisibility;
-  const canShowTotal = hasBothSourcesInSeries(project.sparkline, metric);
+  const canShowTotal = source === "all" && hasBothSourcesInSeries(project.sparkline, metric);
   const handleToggle = (key: keyof ChartSeriesVisibility) => {
     if (onToggleChartSeries) {
       onToggleChartSeries(key, canShowTotal);
@@ -54,6 +60,9 @@ export function ProjectDrawer({
     <div
       className="fixed inset-0 z-50 flex justify-end bg-zinc-950/35 backdrop-blur-[2px] dark:bg-black/65"
       onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="project-drawer-title"
     >
       <div
         className="flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-zinc-200 bg-white p-6 shadow-xl dark:border-zinc-800 dark:bg-[#111113]"
@@ -61,9 +70,17 @@ export function ProjectDrawer({
       >
         <div className="flex items-start justify-between gap-4 border-b border-zinc-200 pb-4 dark:border-zinc-800">
           <div className="flex items-center gap-2.5">
-            <SiteFavicon domain={project.domain} name={project.displayName} />
+            <SiteFavicon
+              key={project.id}
+              domain={project.domain}
+              name={project.displayName}
+              isDemo={project.isDemo}
+            />
             <div>
-              <h2 className="text-base font-semibold text-zinc-950 dark:text-white">
+              <h2
+                id="project-drawer-title"
+                className="text-base font-semibold text-zinc-950 dark:text-white"
+              >
                 {project.displayName}
               </h2>
               <p className="text-xs text-zinc-500 dark:text-zinc-400">{project.domain}</p>
@@ -73,7 +90,7 @@ export function ProjectDrawer({
             type="button"
             onClick={onClose}
             className="rounded-md p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-900 dark:hover:bg-zinc-800 dark:hover:text-white"
-            aria-label="Close"
+            aria-label="Close project details"
           >
             <X className="h-4 w-4" />
           </button>
@@ -106,9 +123,8 @@ export function ProjectDrawer({
             <div className="mt-1 text-lg font-semibold text-zinc-950 tabular-nums dark:text-white">
               {formatCtr(project.ctr)}
             </div>
-            <div className="mt-0.5 text-xs text-zinc-500 tabular-nums dark:text-zinc-400">
-              {project.ctrDeltaPp >= 0 ? "+" : ""}
-              {project.ctrDeltaPp.toFixed(2)} pp
+            <div className="mt-0.5">
+              <DeltaBadge value={project.ctrDeltaPp} suffix=" pp" precision={2} />
             </div>
           </div>
 
@@ -128,7 +144,7 @@ export function ProjectDrawer({
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
             <ChartLegend
               series={project.sparkline}
-              source="all"
+              source={source}
               metric={metric}
               visibility={activeVisibility}
               onToggle={handleToggle}
@@ -139,6 +155,7 @@ export function ProjectDrawer({
               <button
                 type="button"
                 onClick={() => setMetric("clicks")}
+                aria-pressed={metric === "clicks"}
                 className={`rounded px-2.5 py-1 font-medium transition ${
                   metric === "clicks"
                     ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-white"
@@ -150,6 +167,7 @@ export function ProjectDrawer({
               <button
                 type="button"
                 onClick={() => setMetric("impressions")}
+                aria-pressed={metric === "impressions"}
                 className={`rounded px-2.5 py-1 font-medium transition ${
                   metric === "impressions"
                     ? "bg-white text-zinc-900 shadow-xs dark:bg-zinc-800 dark:text-white"
@@ -162,7 +180,7 @@ export function ProjectDrawer({
           </div>
           <PortfolioChart
             series={project.sparkline}
-            source="all"
+            source={source}
             metric={metric}
             height={210}
             visibility={activeVisibility}

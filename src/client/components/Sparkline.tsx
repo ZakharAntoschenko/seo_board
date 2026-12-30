@@ -33,6 +33,7 @@ export function Sparkline({
   let lastReportedIdx = -1;
   for (let i = 0; i < data.length; i += 1) {
     const pt = data[i];
+    if (!pt) continue;
     const isReported =
       source === "gsc"
         ? !pt.gscPending
@@ -60,10 +61,11 @@ export function Sparkline({
     .map((pt, idx) => `${idx === 0 ? "M" : "L"} ${pt.x.toFixed(1)} ${pt.y.toFixed(1)}`)
     .join(" ");
 
+  const firstCoord = coords[0];
   const lastCoord = coords[coords.length - 1];
   const areaPath =
-    coords.length > 1
-      ? `${linePath} L ${lastCoord.x.toFixed(1)} ${height} L ${coords[0].x.toFixed(1)} ${height} Z`
+    coords.length > 1 && firstCoord && lastCoord
+      ? `${linePath} L ${lastCoord.x.toFixed(1)} ${height} L ${firstCoord.x.toFixed(1)} ${height} Z`
       : "";
 
   const strokeColor =
