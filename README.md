@@ -138,7 +138,7 @@ See [`.dev.vars.example`](.dev.vars.example) for local environment configuration
 
 | Secret | Required | Description |
 | --- | --- | --- |
-| `APP_SECRET` | Recommended | 32-byte secret used to encrypt credentials in D1 (AES-GCM) and sign session cookies (HMAC-SHA256). |
+| `APP_SECRET` | Required (SSO / prod) | 32-byte secret used to encrypt credentials in D1 (AES-GCM) and sign session cookies (HMAC-SHA256). Required whenever `ALLOWED_EMAILS` is enabled without `DASHBOARD_PASSWORD`. |
 | `ALLOWED_EMAILS` | Recommended (prod) | Comma-separated allowlist of verified Google emails permitted to sign in via Google SSO. |
 | `DASHBOARD_PASSWORD` | Optional | Enables password login for the dashboard UI and all `/api/*` endpoints. |
 | `GOOGLE_CLIENT_ID` | Optional | Google OAuth Client ID (can also be configured in the Settings UI). |

@@ -9,6 +9,8 @@ import {
   isMetricPointChanged,
   isTimestampWithin,
   parseSyncMeta,
+  rankBingSiteUrl,
+  rankGscSiteUrl,
   runWithConcurrency,
   shouldRunSiteDiscovery,
   shouldSkipBingProject,
@@ -416,5 +418,39 @@ describe("runWithConcurrency", () => {
       called = true;
     });
     expect(called).toBe(false);
+  });
+});
+
+describe("property URL priority ranking", () => {
+  it("ranks GSC properties sc-domain > root https > subpath https > root http > subpath http", () => {
+    const urls = [
+      "http://example.com/blog/",
+      "https://example.com/blog/",
+      "http://example.com/",
+      "https://example.com/",
+      "sc-domain:example.com",
+    ];
+    expect([...urls].sort((a, b) => rankGscSiteUrl(a) - rankGscSiteUrl(b))).toEqual([
+      "sc-domain:example.com",
+      "https://example.com/",
+      "https://example.com/blog/",
+      "http://example.com/",
+      "http://example.com/blog/",
+    ]);
+  });
+
+  it("ranks Bing properties root https > subpath https > root http > subpath http", () => {
+    const urls = [
+      "http://example.com/docs/",
+      "https://example.com/docs/",
+      "http://example.com/",
+      "https://example.com/",
+    ];
+    expect([...urls].sort((a, b) => rankBingSiteUrl(a) - rankBingSiteUrl(b))).toEqual([
+      "https://example.com/",
+      "https://example.com/docs/",
+      "http://example.com/",
+      "http://example.com/docs/",
+    ]);
   });
 });

@@ -77,4 +77,26 @@ describe("resolvePendingFlags", () => {
       })
     ).toEqual({ gscPending: true, bingPending: false });
   });
+
+  it("does not mark historical dates pending for an empty secondary source when primary source has data", () => {
+    expect(
+      resolvePendingFlags({
+        date: "2026-12-10",
+        hasGscSource: true,
+        hasBingSource: true,
+        gscLatestDate: "2026-12-26",
+        bingLatestDate: null,
+      })
+    ).toEqual({ gscPending: false, bingPending: false });
+
+    expect(
+      resolvePendingFlags({
+        date: "2026-12-27",
+        hasGscSource: true,
+        hasBingSource: true,
+        gscLatestDate: "2026-12-26",
+        bingLatestDate: null,
+      })
+    ).toEqual({ gscPending: true, bingPending: false });
+  });
 });

@@ -135,7 +135,8 @@ export async function seedDemoData(db: D1Database): Promise<{ projects: number; 
              bing_site_url = excluded.bing_site_url,
              is_active = 1,
              is_demo = 1,
-             updated_at = excluded.updated_at`
+             updated_at = excluded.updated_at
+           WHERE projects.is_demo = 1`
         )
         .bind(
           p.id,
@@ -149,7 +150,7 @@ export async function seedDemoData(db: D1Database): Promise<{ projects: number; 
     )
   );
 
-  // Fetch actual IDs in case domain already existed
+  // Fetch actual demo project IDs (skips any colliding real project with is_demo = 0)
   const idMap = new Map<string, string>();
   const rowsRes = await db
     .prepare("SELECT id, domain FROM projects WHERE is_demo = 1")
@@ -171,7 +172,8 @@ export async function seedDemoData(db: D1Database): Promise<{ projects: number; 
   const statements: D1PreparedStatement[] = [];
   for (let pIdx = 0; pIdx < DEMO_PROJECTS.length; pIdx += 1) {
     const p = DEMO_PROJECTS[pIdx];
-    const projectId = idMap.get(p.domain) ?? p.id;
+    const projectId = idMap.get(p.domain);
+    if (!projectId) continue;
 
     for (let dayOffset = totalDays - 1; dayOffset >= 0; dayOffset -= 1) {
       const date = addDaysUTC(anchorEnd, -dayOffset);

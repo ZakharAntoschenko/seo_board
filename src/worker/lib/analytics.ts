@@ -163,13 +163,16 @@ export function resolvePendingFlags(params: {
   gscLatestDate: string | null;
   bingLatestDate: string | null;
 }): { gscPending: boolean; bingPending: boolean } {
+  // When one source has finalized data and the other has never reported any rows yet,
+  // do not flag the entire historical window as pending (which would hide charts/sparklines/avg).
+  const bothEmpty = params.gscLatestDate === null && params.bingLatestDate === null;
   return {
     gscPending:
       params.hasGscSource &&
-      (params.gscLatestDate === null || params.date > params.gscLatestDate),
+      (params.gscLatestDate === null ? bothEmpty : params.date > params.gscLatestDate),
     bingPending:
       params.hasBingSource &&
-      (params.bingLatestDate === null || params.date > params.bingLatestDate),
+      (params.bingLatestDate === null ? bothEmpty : params.date > params.bingLatestDate),
   };
 }
 
@@ -178,7 +181,7 @@ export async function buildPortfolioOverview(
   days: number,
   source: SourceFilter
 ): Promise<OverviewResponse> {
-  const safeDays = Math.min(Math.max(days, 7), 180);
+  const safeDays = Math.min(Math.max(Math.trunc(days), 7), 180);
   const todayUtc = formatDateUTC(new Date());
   const yesterdayUtc = addDaysUTC(todayUtc, -1);
 
@@ -238,6 +241,7 @@ export async function buildPortfolioOverview(
   const bingPrevStart = addDaysUTC(bingPrevEnd, -(safeDays - 1));
 
   const queryMinDate = [prevStartDate, gscPrevStart, bingPrevStart].sort()[0];
+  const queryMaxDate = maxIsoDate([endDate, gscEnd, bingEnd]) ?? endDate;
   const dates = enumerateDatesUTC(startDate, endDate);
 
   const hasAnyMetrics =
@@ -252,7 +256,7 @@ export async function buildPortfolioOverview(
              INNER JOIN projects p ON p.id = m.project_id
              WHERE p.is_active = 1 AND m.date >= ? AND m.date <= ?`
           )
-          .bind(queryMinDate, endDate)
+          .bind(queryMinDate, queryMaxDate)
           .all<MetricRow>()
       ).results
     : [];

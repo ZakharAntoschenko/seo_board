@@ -53,12 +53,20 @@ export async function deleteSetting(db: D1Database, key: string): Promise<void> 
 
 export async function decryptOptionalSetting(
   raw: string | null | undefined,
-  appSecret?: string
+  appSecret?: string,
+  keyName?: string
 ): Promise<string | null> {
   if (!raw) return null;
   try {
     return await decryptSecret(raw, appSecret);
-  } catch {
+  } catch (err) {
+    console.warn(
+      JSON.stringify({
+        message: "failed to decrypt setting",
+        key: keyName ?? "unknown",
+        error: err instanceof Error ? err.message : String(err),
+      })
+    );
     return null;
   }
 }
@@ -69,7 +77,7 @@ export async function getSecretSetting(
   appSecret?: string
 ): Promise<string | null> {
   const raw = await getSetting(db, key);
-  return decryptOptionalSetting(raw, appSecret);
+  return decryptOptionalSetting(raw, appSecret, key);
 }
 
 export async function setSecretSetting(

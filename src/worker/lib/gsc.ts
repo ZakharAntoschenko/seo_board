@@ -9,7 +9,26 @@ import {
 
 const GOOGLE_AUTH_ENDPOINT = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_ENDPOINT = "https://oauth2.googleapis.com/token";
+const GOOGLE_REVOKE_ENDPOINT = "https://oauth2.googleapis.com/revoke";
 const GSC_API_BASE = "https://www.googleapis.com/webmasters/v3";
+const EXTERNAL_FETCH_TIMEOUT_MS = 12_000;
+
+async function fetchWithTimeout(input: string, init: RequestInit = {}): Promise<Response> {
+  return fetch(input, {
+    ...init,
+    signal: init.signal ?? AbortSignal.timeout(EXTERNAL_FETCH_TIMEOUT_MS),
+  });
+}
+
+async function parseJsonSafe<T>(res: Response): Promise<{ data: T | null; rawText: string }> {
+  const rawText = await res.text();
+  if (!rawText) return { data: null, rawText: "" };
+  try {
+    return { data: JSON.parse(rawText) as T, rawText };
+  } catch {
+    return { data: null, rawText };
+  }
+}
 
 export const GSC_OAUTH_SCOPE =
   "openid email https://www.googleapis.com/auth/webmasters.readonly";
@@ -78,27 +97,33 @@ export async function exchangeGoogleCode(params: {
     grant_type: "authorization_code",
   });
 
-  const res = await fetch(GOOGLE_TOKEN_ENDPOINT, {
+  const res = await fetchWithTimeout(GOOGLE_TOKEN_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
   });
 
-  const data = (await res.json()) as GoogleTokenResponse;
-  if (!res.ok || !data.access_token) {
-    throw new Error(data.error_description || data.error || "Google OAuth token exchange failed");
+  const { data, rawText } = await parseJsonSafe<GoogleTokenResponse>(res);
+  if (!res.ok || !data?.access_token) {
+    throw new Error(
+      data?.error_description ||
+        data?.error ||
+        `Google OAuth token exchange failed (${res.status}): ${rawText.slice(0, 160)}`
+    );
   }
 
   let email: string | null = null;
   let emailVerified = false;
   try {
-    const userRes = await fetch("https://www.googleapis.com/oauth2/v2/userinfo", {
+    const userRes = await fetchWithTimeout("https://www.googleapis.com/oauth2/v2/userinfo", {
       headers: { Authorization: `Bearer ${data.access_token}` },
     });
     if (userRes.ok) {
-      const userJson = (await userRes.json()) as { email?: string; verified_email?: boolean };
-      email = userJson.email ? userJson.email.trim().toLowerCase() : null;
-      emailVerified = userJson.verified_email === true;
+      const { data: userJson } = await parseJsonSafe<{ email?: string; verified_email?: boolean }>(
+        userRes
+      );
+      email = userJson?.email ? userJson.email.trim().toLowerCase() : null;
+      emailVerified = userJson?.verified_email === true;
     }
   } catch {
     // Handled by caller when email verification is required for SSO
@@ -115,6 +140,20 @@ export async function exchangeGoogleCode(params: {
     emailVerified,
     hasGscScope: hasSearchConsoleScope(data.scope),
   };
+}
+
+export async function revokeGoogleToken(token: string): Promise<void> {
+  if (!token) return;
+  try {
+    await fetchWithTimeout(GOOGLE_REVOKE_ENDPOINT, {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({ token }).toString(),
+      signal: AbortSignal.timeout(5_000),
+    });
+  } catch {
+    // Best-effort revocation; local deletion always proceeds
+  }
 }
 
 export async function getValidGoogleAccessToken(
@@ -150,15 +189,19 @@ export async function getValidGoogleAccessToken(
     grant_type: "refresh_token",
   });
 
-  const res = await fetch(GOOGLE_TOKEN_ENDPOINT, {
+  const res = await fetchWithTimeout(GOOGLE_TOKEN_ENDPOINT, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
     body: body.toString(),
   });
 
-  const data = (await res.json()) as GoogleTokenResponse;
-  if (!res.ok || !data.access_token) {
-    throw new Error(data.error_description || data.error || "Failed to refresh Google access token");
+  const { data, rawText } = await parseJsonSafe<GoogleTokenResponse>(res);
+  if (!res.ok || !data?.access_token) {
+    throw new Error(
+      data?.error_description ||
+        data?.error ||
+        `Failed to refresh Google access token (${res.status}): ${rawText.slice(0, 160)}`
+    );
   }
 
   const updated: GoogleTokens = {
@@ -177,16 +220,15 @@ export interface GscSiteEntry {
 }
 
 export async function fetchGscSites(accessToken: string): Promise<GscSiteEntry[]> {
-  const res = await fetch(`${GSC_API_BASE}/sites`, {
+  const res = await fetchWithTimeout(`${GSC_API_BASE}/sites`, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`GSC sites.list failed (${res.status}): ${errText.slice(0, 200)}`);
+  const { data, rawText } = await parseJsonSafe<{ siteEntry?: GscSiteEntry[] }>(res);
+  if (!res.ok || !data) {
+    throw new Error(`GSC sites.list failed (${res.status}): ${rawText.slice(0, 200)}`);
   }
 
-  const data = (await res.json()) as { siteEntry?: GscSiteEntry[] };
   return (data.siteEntry ?? []).filter(
     (entry) => entry.permissionLevel && entry.permissionLevel !== "siteUnverifiedUser"
   );
@@ -217,7 +259,7 @@ export async function fetchGscDailyStats(
   endDate: string
 ): Promise<DailyMetricPoint[]> {
   const url = `${GSC_API_BASE}/sites/${encodeURIComponent(siteUrl)}/searchAnalytics/query`;
-  const res = await fetch(url, {
+  const res = await fetchWithTimeout(url, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -232,12 +274,11 @@ export async function fetchGscDailyStats(
     }),
   });
 
-  if (!res.ok) {
-    const errText = await res.text();
-    throw new Error(`GSC query failed for ${siteUrl} (${res.status}): ${errText.slice(0, 200)}`);
+  const { data, rawText } = await parseJsonSafe<GscQueryResponse>(res);
+  if (!res.ok || !data) {
+    throw new Error(`GSC query failed for ${siteUrl} (${res.status}): ${rawText.slice(0, 200)}`);
   }
 
-  const data = (await res.json()) as GscQueryResponse;
   const rows = data.rows ?? [];
   return rows
     .filter((row) => row.keys && row.keys[0])
