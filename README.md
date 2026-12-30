@@ -19,6 +19,7 @@ Stop tab-hopping between Google Search Console and Bing Webmaster Tools across a
 ## Features
 
 - **Unified Portfolio Overview** — Aggregate clicks, impressions, CTR, and impression-weighted average position across all your websites, with automatic period-over-period deltas (`7d`, `28d`, `90d`) and a combined Google vs. Bing trend chart.
+- **Automatic Portfolio Highlights** — Deterministic, noise-filtered highlight strip surfacing up to 3 actionable signals above your sites list (traffic drops, top gainers, CTR opportunities, 7-day finalized momentum shifts, standout Bing share, and period peak days), each opening the site's drilldown drawer in one click.
 - **Automatic Domain Merging** — Matches GSC properties (`sc-domain:example.com`, `https://www.example.com/`) with Bing Webmaster URLs (`https://example.com/`) into a single project card.
 - **Project Cards, Table View & Drilldown Drawer** — Scan sparklines, traffic share bars (Google vs. Bing), and growth badges at a glance, or click any project for a daily comparison breakdown.
 - **One-Time OAuth + API Key Setup** — Sign in once with Google OAuth 2.0 to discover all verified GSC properties automatically; paste your Bing Webmaster API key with instant validation.
